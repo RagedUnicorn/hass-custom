@@ -4,7 +4,7 @@
  *
  * Meant for a sections view's sticky `footer`, which keeps it at the bottom of
  * the screen; the card itself only draws the pill. Narrow it shows icons only
- * (the active view keeps its label), wide every view shows icon and label —
+ * (the highlight marks the active view), wide every view shows icon and label —
  * decided by the card's own width, like every card in this repo.
  *
  * The highlighted entry is the route whose path matches the current location,

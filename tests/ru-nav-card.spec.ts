@@ -88,12 +88,13 @@ test("a subview path keeps its parent route active", async ({ page }) => {
   await expect(item(page, CARD, "/dev/nav/media")).toHaveClass(/\bactive\b/);
 });
 
-test("compact shows icons only, the active route keeps its label", async ({
+test("compact shows icons only, the active route included", async ({
   page,
 }) => {
+  await expect(item(page, CARD, "/dev/harness.html")).toHaveClass(/\bactive\b/);
   await expect(
     item(page, CARD, "/dev/harness.html").locator(".label")
-  ).toBeVisible();
+  ).toBeHidden();
   await expect(
     item(page, CARD, "/dev/nav/lights").locator(".label")
   ).toBeHidden();

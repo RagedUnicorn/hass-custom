@@ -4,8 +4,8 @@ A floating dock of dashboard views — a pill of icons that switches between the
 views of a dashboard. Made for kiosk-mode dashboards, where Home Assistant's
 own view tabs are hidden and the dashboard has to bring its own navigation.
 
-Narrow, it shows icons only and the active view keeps its label; once the card
-is about 600px wide every view shows its label too. The highlighted entry is
+Narrow, it shows icons only and the highlight marks the active view; once the
+card is about 600px wide every view shows its label too. The highlighted entry is
 the route whose path matches the page you're on, so the same config can sit on
 every view.
 

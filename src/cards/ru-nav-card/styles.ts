@@ -74,13 +74,10 @@ export const cardStyles = css`
     color: var(--ru-nav-active-text);
   }
 
-  /* Compact: icons only, the active view keeps its label. */
+  /* Compact: icons only — the highlight alone marks the active view; its label
+     would not fit beside a phone's worth of icons. */
   .label {
     display: none;
-  }
-
-  .item.active .label {
-    display: inline;
   }
 
   /* Wide: every view gets its label. */
