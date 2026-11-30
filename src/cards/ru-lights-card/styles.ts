@@ -27,6 +27,9 @@ export const cardStyles = css`
     --ru-lights-button-color: #8a90a0;
     --ru-lights-chevron: #c3c8d4;
     --ru-lights-scrim: rgba(35, 40, 54, 0.4);
+    --ru-lights-preset-pill-bg: #f1f2f6;
+    --ru-lights-preset-white-icon: #3b3b3b;
+    --ru-lights-preset-scene-icon: #ffffff;
     --ru-lights-panel-radius: 20px;
     --ru-lights-room-radius: 16px;
     --ru-lights-font: -apple-system, "SF Pro Text", "Segoe UI", system-ui,
@@ -61,6 +64,7 @@ export const cardStyles = css`
     --ru-lights-button-color: #8b8f9b;
     --ru-lights-chevron: #4a4e59;
     --ru-lights-scrim: rgba(0, 0, 0, 0.55);
+    --ru-lights-preset-pill-bg: rgba(255, 255, 255, 0.07);
   }
 
   * {
@@ -548,6 +552,139 @@ export const cardStyles = css`
   .effect.active {
     background: var(--ru-lights-effect-active-bg);
     color: var(--ru-lights-effect-active-color);
+  }
+
+  /* --- per-light presets --------------------------------------------------- */
+
+  /* Replaces the status line of a light configured with presets. */
+  .preset-pill {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 6px 0 5px;
+    border-radius: 11px;
+    background: var(--ru-lights-preset-pill-bg);
+    color: var(--ru-lights-text);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .preset-pill-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+    flex: none;
+  }
+
+  .preset-pill-dot.off {
+    background: var(--ru-lights-chip-dot-off);
+  }
+
+  .preset-pill-chevron {
+    color: var(--ru-lights-text-muted);
+    font-size: 13px;
+    margin-left: 1px;
+  }
+
+  .close.back {
+    font-size: 22px;
+    line-height: 1;
+    padding-bottom: 2px;
+  }
+
+  .preset-now {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .preset-preview {
+    height: 34px;
+    border-radius: 12px;
+    background: linear-gradient(
+      90deg,
+      var(--ru-lights-fill-start),
+      var(--ru-lights-fill-end)
+    );
+  }
+
+  .preset-preview.off {
+    background: var(--ru-lights-track);
+  }
+
+  .preset-grid {
+    display: grid;
+    gap: 8px;
+  }
+
+  .preset-grid.white {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .preset-grid.scenes {
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .preset {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 4px;
+    border-radius: 14px;
+    border: 2px solid transparent;
+    min-width: 0;
+  }
+
+  .preset.active {
+    border-color: var(--ru-lights-accent);
+  }
+
+  .preset-swatch {
+    width: 38px;
+    height: 38px;
+    border-radius: 19px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ru-lights-preset-scene-icon);
+    --mdc-icon-size: 20px;
+  }
+
+  .preset-swatch ha-icon {
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  }
+
+  /* White recipe swatches are pale tints — a dark glyph reads on them in
+     both palettes. */
+  .preset.white .preset-swatch {
+    color: var(--ru-lights-preset-white-icon);
+  }
+
+  .preset.white .preset-swatch ha-icon {
+    filter: none;
+  }
+
+  .preset-name {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ru-lights-text);
+    text-align: center;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .preset-meta {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--ru-lights-text-muted);
+    margin-top: -3px;
   }
 
   /* --- sheet actions ---------------------------------------------------------- */

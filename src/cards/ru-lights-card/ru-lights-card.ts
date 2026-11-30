@@ -2,7 +2,8 @@
  * ru-lights-card — lights view card: summary header, global on/off chips,
  * per-room tiles with a drag-to-dim brightness slider, a scenes panel, and a
  * drilldown overlay (bottom sheet on phones, centered dialog on wide screens)
- * with per-bulb dimmer bars, toggles, and light-strip effect chips.
+ * with per-bulb dimmer bars, toggles, light-strip effect chips, and a
+ * per-light preset view (Hue white recipes + gradient scenes).
  *
  * YAML-only configuration; see README for the full schema.
  */
@@ -14,6 +15,7 @@ import { styleMap } from "lit/directives/style-map.js";
 import { navigate } from "../../navigate";
 import type {
   HomeAssistant,
+  LightConfig,
   LightsCardConfig,
   SceneConfig,
 } from "../../types";
@@ -26,6 +28,12 @@ import {
   type LightView,
   type RoomView,
 } from "./light-state";
+import {
+  buildLightPresets,
+  hasPresets,
+  WHITE_RECIPES,
+  type PresetTile,
+} from "./presets";
 import { cardStyles } from "./styles";
 
 const CARD_TYPE = "ru-lights-card";
@@ -38,6 +46,7 @@ export class RuLightsCard extends LitElement {
     _config: { state: true },
     _detailRoom: { state: true },
     _paneRoom: { state: true },
+    _presetLight: { state: true },
     _drag: { state: true },
   };
 
@@ -51,6 +60,10 @@ export class RuLightsCard extends LitElement {
   /** Index into config.rooms shown in the wide layout's detail pane. Unlike
    * _detailRoom it never closes — the pane always shows a room. */
   private _paneRoom = 0;
+
+  /** Entity of the light whose preset view replaces the drilldown content, or
+   * null for the room view. */
+  private _presetLight: string | null = null;
 
   /** Live values (drag key → 0..100) of dims in progress. */
   private _drag: Record<string, number> = {};
@@ -77,6 +90,7 @@ export class RuLightsCard extends LitElement {
               `"${light.entity ?? ""}" — expected a light.* entity id`
           );
         }
+        if (light.presets !== undefined) this._validatePresets(light);
       }
     }
     if (config.layout && !["full", "compact"].includes(config.layout)) {
@@ -101,7 +115,49 @@ export class RuLightsCard extends LitElement {
     this._config = config;
     this._detailRoom = null;
     this._paneRoom = 0;
+    this._presetLight = null;
     this._drag = {};
+  }
+
+  private _validatePresets(light: LightConfig): void {
+    const presets = light.presets;
+    const where = `light "${light.entity}"`;
+    if (!presets || typeof presets !== "object" || Array.isArray(presets)) {
+      throw new Error(`${CARD_TYPE}: ${where} "presets" must be a mapping`);
+    }
+    const { white, gradient_scene_entity, gradient_scenes } = presets;
+    if (white !== undefined && typeof white !== "boolean") {
+      if (!Array.isArray(white)) {
+        throw new Error(
+          `${CARD_TYPE}: ${where} presets.white must be true, false or a list of recipe ids`
+        );
+      }
+      for (const id of white) {
+        if (!WHITE_RECIPES.some((recipe) => recipe.id === id)) {
+          throw new Error(
+            `${CARD_TYPE}: ${where} unknown white recipe "${id}" — expected one of ` +
+              WHITE_RECIPES.map((recipe) => recipe.id).join(", ")
+          );
+        }
+      }
+    }
+    if (
+      gradient_scene_entity !== undefined &&
+      !gradient_scene_entity.startsWith("select.")
+    ) {
+      throw new Error(
+        `${CARD_TYPE}: ${where} presets.gradient_scene_entity must be a select.* entity id`
+      );
+    }
+    if (
+      gradient_scenes !== undefined &&
+      (!Array.isArray(gradient_scenes) ||
+        gradient_scenes.some((id) => typeof id !== "string" || !id))
+    ) {
+      throw new Error(
+        `${CARD_TYPE}: ${where} presets.gradient_scenes must be a list of scene ids`
+      );
+    }
   }
 
   /** Sections views: fill the section — the card adapts to the width it is
@@ -243,6 +299,7 @@ export class RuLightsCard extends LitElement {
   private _selectRoom(index: number): void {
     this._detailRoom = index;
     this._paneRoom = index;
+    this._presetLight = null;
   }
 
   private _renderRoom(room: RoomView, index: number): TemplateResult {
@@ -308,12 +365,22 @@ export class RuLightsCard extends LitElement {
   }
 
   private _renderDetail(room: RoomView): TemplateResult {
+    const presetLight = this._presetLightIn(room);
     return html`
       <div class="scrim" @click=${this._closeDetail}>
         <div class="sheet" @click=${(e: Event) => e.stopPropagation()}>
-          ${this._renderDetailHeader(room, true)}
-          <div class="sheet-body">${this._renderDetailBody(room)}</div>
-          ${this._renderDetailActions(room)}
+          ${presetLight
+            ? html`
+                ${this._renderPresetHeader(room, presetLight, true)}
+                <div class="sheet-body">
+                  ${this._renderPresetBody(presetLight)}
+                </div>
+              `
+            : html`
+                ${this._renderDetailHeader(room, true)}
+                <div class="sheet-body">${this._renderDetailBody(room)}</div>
+                ${this._renderDetailActions(room)}
+              `}
         </div>
       </div>
     `;
@@ -321,11 +388,142 @@ export class RuLightsCard extends LitElement {
 
   /** The wide layout's inline drilldown: the sheet's content, no close. */
   private _renderPane(room: RoomView): TemplateResult {
+    const presetLight = this._presetLightIn(room);
     return html`
       <div class="pane">
-        ${this._renderDetailHeader(room, false)}
-        ${this._renderDetailBody(room)} ${this._renderDetailActions(room)}
+        ${presetLight
+          ? html`
+              ${this._renderPresetHeader(room, presetLight, false)}
+              ${this._renderPresetBody(presetLight)}
+            `
+          : html`
+              ${this._renderDetailHeader(room, false)}
+              ${this._renderDetailBody(room)} ${this._renderDetailActions(room)}
+            `}
       </div>
+    `;
+  }
+
+  /** The room's light whose preset view is open, if it has presets. */
+  private _presetLightIn(room: RoomView): LightView | undefined {
+    if (this._presetLight === null) return undefined;
+    return room.lights.find(
+      (light) =>
+        light.entity === this._presetLight && hasPresets(light.config)
+    );
+  }
+
+  private _renderPresetHeader(
+    room: RoomView,
+    light: LightView,
+    closable: boolean
+  ): TemplateResult {
+    const presets = buildLightPresets(this.hass!, light.config, light);
+    const parts = [room.config.name];
+    if (!light.available) parts.push("Unavailable");
+    else if (!light.on) parts.push("Off");
+    else {
+      if (presets.active) parts.push(presets.active.name);
+      if (light.brightnessPct !== null) parts.push(`${light.brightnessPct}%`);
+    }
+    return html`
+      <div class="sheet-header">
+        <button
+          class="close back"
+          aria-label="Back"
+          @click=${() => (this._presetLight = null)}
+        >
+          ‹
+        </button>
+        <div class="sheet-title">
+          <div class="sheet-name">${light.name}</div>
+          <div class="room-status ${light.on ? "on" : ""}">
+            ${parts.join(" · ")}
+          </div>
+        </div>
+        ${closable
+          ? html`<button class="close" @click=${this._closeDetail}>✕</button>`
+          : nothing}
+      </div>
+    `;
+  }
+
+  private _renderPresetBody(light: LightView): TemplateResult {
+    const presets = buildLightPresets(this.hass!, light.config, light);
+    const key = `preset:${light.entity}`;
+    const fill =
+      this._drag[key] ?? (light.on ? (light.brightnessPct ?? 100) : 0);
+    const preview = presets.active?.swatch.replace("135deg", "90deg");
+    return html`
+      <div class="panel preset-now">
+        <div
+          class="preset-preview ${light.on ? "" : "off"}"
+          style=${styleMap(light.on && preview ? { background: preview } : {})}
+        ></div>
+        ${light.supportsBrightness
+          ? html`
+              <div
+                class="slider"
+                @pointerdown=${(e: PointerEvent) =>
+                  light.available && this._dragStart(e, key, true)}
+                @pointermove=${(e: PointerEvent) =>
+                  this._dragMove(e, key, true)}
+                @pointerup=${() => {
+                  const pct = this._dragEnd(key);
+                  if (pct !== undefined) this._setLight(light, pct);
+                }}
+                @pointercancel=${() => this._dragCancel(key)}
+              >
+                <div class="slider-fill" style="width: ${fill}%"></div>
+              </div>
+            `
+          : nothing}
+      </div>
+      ${presets.whites.length
+        ? html`
+            <div class="panel">
+              <div class="panel-title">White</div>
+              <div class="preset-grid white">
+                ${presets.whites.map((tile) =>
+                  this._renderPresetTile(light, tile, presets.sceneEntity)
+                )}
+              </div>
+            </div>
+          `
+        : nothing}
+      ${presets.scenes.length
+        ? html`
+            <div class="panel">
+              <div class="panel-title">Scenes</div>
+              <div class="preset-grid scenes">
+                ${presets.scenes.map((tile) =>
+                  this._renderPresetTile(light, tile, presets.sceneEntity)
+                )}
+              </div>
+            </div>
+          `
+        : nothing}
+    `;
+  }
+
+  private _renderPresetTile(
+    light: LightView,
+    tile: PresetTile,
+    sceneEntity: string | null
+  ): TemplateResult {
+    return html`
+      <button
+        class="preset ${tile.kind} ${tile.active ? "active" : ""}"
+        data-preset=${tile.id}
+        ?disabled=${!light.available}
+        @click=${() => this._applyPreset(light, tile, sceneEntity)}
+      >
+        <div class="preset-swatch" style=${styleMap({ background: tile.swatch })}>
+          <ha-icon .icon=${tile.icon}></ha-icon>
+        </div>
+        <div class="preset-name">${tile.name}</div>
+        ${tile.meta ? html`<div class="preset-meta">${tile.meta}</div>` : nothing}
+      </button>
     `;
   }
 
@@ -416,7 +614,11 @@ export class RuLightsCard extends LitElement {
             `
           : nothing}
         <div class="bulb-name">${light.name}</div>
-        <div class="bulb-status ${light.on ? "on" : ""}">${status}</div>
+        ${hasPresets(light.config)
+          ? this._renderPresetPill(light, status, dragging)
+          : html`<div class="bulb-status ${light.on ? "on" : ""}">
+              ${status}
+            </div>`}
         <button
           class="toggle ${light.on ? "on" : ""}"
           ?disabled=${!light.available}
@@ -425,6 +627,33 @@ export class RuLightsCard extends LitElement {
           <div class="knob"></div>
         </button>
       </div>
+    `;
+  }
+
+  /** A preset-capable light swaps its status line for a pill naming the
+   * active preset (or the status when none matches); it opens the preset
+   * view. While dimming, the pill shows the live percentage. */
+  private _renderPresetPill(
+    light: LightView,
+    status: string,
+    dragging: boolean
+  ): TemplateResult {
+    const active = light.on
+      ? buildLightPresets(this.hass!, light.config, light).active
+      : null;
+    return html`
+      <button
+        class="preset-pill"
+        ?disabled=${!light.available}
+        @click=${() => (this._presetLight = light.entity)}
+      >
+        <span
+          class="preset-pill-dot ${active ? "" : "off"}"
+          style=${styleMap(active ? { background: active.swatch } : {})}
+        ></span>
+        ${active && !dragging ? active.name : status}
+        <span class="preset-pill-chevron">›</span>
+      </button>
     `;
   }
 
@@ -461,6 +690,7 @@ export class RuLightsCard extends LitElement {
 
   private _closeDetail = (): void => {
     this._detailRoom = null;
+    this._presetLight = null;
     this._drag = {};
   };
 
@@ -601,6 +831,31 @@ export class RuLightsCard extends LitElement {
         .map((light) => light.entity),
       { effect }
     );
+  }
+
+  /** White recipe: color temperature + brightness in one turn_on. Gradient
+   * scene: the Zigbee2MQTT select — switched on first if the light is off, so
+   * the scene lands on a lit strip. */
+  private _applyPreset(
+    light: LightView,
+    tile: PresetTile,
+    sceneEntity: string | null
+  ): void {
+    if (tile.kind === "white") {
+      const recipe = WHITE_RECIPES.find((r) => r.id === tile.id);
+      if (!recipe) return;
+      this._call("turn_on", [light.entity], {
+        color_temp_kelvin: recipe.kelvin,
+        brightness_pct: recipe.brightnessPct,
+      });
+      return;
+    }
+    if (!sceneEntity) return;
+    if (!light.on) this._call("turn_on", [light.entity]);
+    void this.hass?.callService("select", "select_option", {
+      entity_id: sceneEntity,
+      option: tile.id,
+    });
   }
 
   private _applyScene(scene: SceneConfig): void {

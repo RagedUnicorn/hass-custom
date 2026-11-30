@@ -60,6 +60,14 @@ export interface MockLightSpec {
   effectList?: string[];
   effect?: string;
   rgbColor?: number[];
+  /** Supports color_temp (Kelvin) next to xy color, like a Hue color light.
+   * Default false. */
+  colorTemp?: boolean;
+  /** Initial color temperature while in color_temp mode. */
+  colorTempKelvin?: number;
+  /** Zigbee2MQTT-style gradient scenes: exposes
+   * `select.<object id>_gradient_scene` with these options. */
+  gradientScenes?: string[];
   /** Render as an unavailable entity. Default true (available). */
   available?: boolean;
 }
@@ -227,7 +235,17 @@ interface LightState {
   /** Percent, 0…100. */
   brightness: number;
   effect?: string;
+  /** color_temp lights: the active mode and temperature. */
+  colorMode: "color_temp" | "xy";
+  colorTempKelvin?: number;
+  /** Last selected gradient scene (the select's assumed state). */
+  gradientScene: string | null;
   available: boolean;
+}
+
+/** `light.x` → `select.x_gradient_scene` (Zigbee2MQTT naming). */
+function gradientSelectId(light: string): string {
+  return `select.${light.slice("light.".length)}_gradient_scene`;
 }
 
 interface SceneState {
@@ -691,6 +709,9 @@ export class MockHass {
         on: spec.on ?? false,
         brightness: spec.brightness ?? 100,
         effect: spec.effect,
+        colorMode: spec.colorTempKelvin ? "color_temp" : "xy",
+        colorTempKelvin: spec.colorTempKelvin,
+        gradientScene: null,
         available: spec.available ?? true,
       });
     }
@@ -798,10 +819,32 @@ export class MockHass {
             if (typeof data?.effect === "string") {
               light.effect = data.effect;
             }
+            if (
+              typeof data?.color_temp_kelvin === "number" &&
+              light.spec.colorTemp
+            ) {
+              light.colorMode = "color_temp";
+              light.colorTempKelvin = data.color_temp_kelvin;
+            }
             break;
           case "turn_off":
             light.on = false;
             break;
+        }
+      }
+      this.publish();
+    }
+    if (domain === "select" && service === "select_option") {
+      for (const entity of entities) {
+        for (const light of this.lights.values()) {
+          if (gradientSelectId(light.spec.entity) !== entity) continue;
+          const option = data?.option;
+          if (!light.available || typeof option !== "string") continue;
+          if (!light.spec.gradientScenes?.includes(option)) continue;
+          // A Hue gradient scene recall lights the strip in xy color.
+          light.gradientScene = option;
+          light.colorMode = "xy";
+          light.on = true;
         }
       }
       this.publish();
@@ -1122,6 +1165,19 @@ export class MockHass {
     }
     for (const light of this.lights.values()) {
       states[light.spec.entity] = this.buildLightEntity(light);
+      if (light.spec.gradientScenes) {
+        const select = gradientSelectId(light.spec.entity);
+        states[select] = {
+          entity_id: select,
+          state: light.available
+            ? (light.gradientScene ?? "unknown")
+            : "unavailable",
+          attributes: {
+            friendly_name: `${light.spec.name} Gradient scene`,
+            options: light.spec.gradientScenes,
+          },
+        };
+      }
     }
     for (const scene of this.scenes.values()) {
       states[scene.spec.entity] = {
@@ -1231,9 +1287,19 @@ export class MockHass {
       state: light.on ? "on" : "off",
       attributes: {
         friendly_name: light.spec.name,
-        supported_color_modes: dimmable
-          ? [light.spec.rgbColor ? "rgb" : "brightness"]
-          : ["onoff"],
+        supported_color_modes: !dimmable
+          ? ["onoff"]
+          : light.spec.colorTemp
+            ? ["color_temp", "xy"]
+            : [light.spec.rgbColor ? "rgb" : "brightness"],
+        ...(light.on && dimmable && light.spec.colorTemp
+          ? {
+              color_mode: light.colorMode,
+              ...(light.colorMode === "color_temp" && light.colorTempKelvin
+                ? { color_temp_kelvin: light.colorTempKelvin }
+                : {}),
+            }
+          : {}),
         // HA only reports these attributes while the light is on.
         ...(light.on && dimmable
           ? { brightness: Math.round((light.brightness / 100) * 255) }

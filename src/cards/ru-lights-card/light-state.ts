@@ -24,6 +24,12 @@ export interface LightView {
   currentEffect: string | null;
   /** [r, g, b] when the light reports a color, else null. */
   rgbColor: number[] | null;
+  /** Active color mode while on (color_temp, xy, …), else null. */
+  colorMode: string | null;
+  /** Color temperature while on in color_temp mode, else null. */
+  colorTempKelvin: number | null;
+  /** The light's config entry — presets and overrides live there. */
+  config: LightConfig;
 }
 
 export interface RoomView {
@@ -61,6 +67,9 @@ export function buildLightView(
       effectList: [],
       currentEffect: null,
       rgbColor: null,
+      colorMode: null,
+      colorTempKelvin: null,
+      config,
     };
   }
 
@@ -86,6 +95,12 @@ export function buildLightView(
     effectList: stateObj.attributes.effect_list ?? [],
     currentEffect: on ? (stateObj.attributes.effect ?? null) : null,
     rgbColor: Array.isArray(rawColor) && rawColor.length >= 3 ? rawColor : null,
+    colorMode: on ? (stateObj.attributes.color_mode ?? null) : null,
+    colorTempKelvin:
+      on && typeof stateObj.attributes.color_temp_kelvin === "number"
+        ? stateObj.attributes.color_temp_kelvin
+        : null,
+    config,
   };
 }
 

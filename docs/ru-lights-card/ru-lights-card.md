@@ -3,7 +3,8 @@
 A lights view card: summary header, global on/off chips, a two-column grid of
 room tiles with a glowing on-state dot and a drag-to-dim brightness slider, an
 optional scenes panel, and a tap-to-open drilldown with per-bulb dimmer bars
-and toggles. The drilldown is a viewport-level overlay — a bottom sheet on
+and toggles, and per-light color presets for lights that configure them.
+The drilldown is a viewport-level overlay — a bottom sheet on
 narrow screens, a centered dialog on wide ones (closes on scrim tap, ✕, or
 Escape).
 
@@ -28,6 +29,8 @@ rooms:
     lights:
       - entity: light.hue_lightstrip_livingroom
         name: Strip
+        presets: # optional — see "Color presets" below
+          gradient_scenes: [honolulu, savanna_sunset, tokyo, galaxy]
 scenes: # optional — panel hidden when omitted
   - entity: scene.relax
     gradient: "linear-gradient(90deg,#ff9a4d,#ff5a3d)"
@@ -45,6 +48,50 @@ scenes: # optional — panel hidden when omitted
 | `scenes` | list   | —            | Scene entities, each `entity` + optional `name` and `gradient` |
 | `layout` | string | `full`       | `compact` for a one-panel summary (see below)                  |
 | `navigation_path` | string | — | Compact layout: the header opens this path, e.g. `/home-dashboard/lights` |
+
+Each light in `lights` takes `entity`, an optional `name`, and optional
+`presets`.
+
+### Color presets
+
+A light with `presets` gets a pill under its name in the drilldown, naming
+the active preset. Tapping the pill turns the drilldown into that light's
+preset view, with a preview bar, a brightness slider, and two grids of
+presets, each with an icon. A back arrow returns to the room.
+
+```yaml
+- entity: light.hue_lightstrip_workshop_1
+  name: Strip
+  presets:
+    white: true                     # default; false, or a list of recipe ids
+    gradient_scenes: [honolulu, savanna_sunset, tropical_twilight, tokyo]
+    # gradient_scene_entity: select.hue_lightstrip_workshop_1_gradient_scene
+```
+
+| Preset option           | Type         | Default                               | Description |
+|-------------------------|--------------|---------------------------------------|-------------|
+| `white`                 | bool \| list | `true`                                | Hue white recipes: `energize`, `concentrate`, `read`, `relax`, `rest`, `nightlight` |
+| `gradient_scenes`       | list         | —                                     | Hue gradient scene ids, as offered by the light's gradient scene select |
+| `gradient_scene_entity` | string       | `select.<light object id>_gradient_scene` | The select the scene tiles set |
+
+- **White recipes** are the Hue app's default light recipes. Each one is a
+  color temperature plus a brightness, for example Read is 2890 K at 100 %.
+  It is sent as a single `light.turn_on` with `color_temp_kelvin` and
+  `brightness_pct`, so it works on any light that supports color
+  temperature. A recipe is highlighted while the light is in color-temperature
+  mode within 150 K of it. Relax and Rest share 2237 K, so the closer
+  brightness decides between them.
+- **Gradient scenes** are Hue's gradient scenes (Honolulu, Tokyo, Galaxy, …).
+  Zigbee2MQTT exposes them as the options of a gradient scene select on Hue
+  gradient lights, and a tile calls `select.select_option` on that select.
+  If the light is off it is switched on first. A scene is highlighted while
+  the select reports it and the light isn't in color-temperature mode, so a
+  later white recipe takes the highlight back.
+- Popular scenes come with their own icon and gradient swatch. Any other
+  option id still works, with a palette icon and its id title-cased
+  (`city_of_love` → City Of Love). Ids that the select doesn't offer are
+  hidden, and the scenes grid disappears while the select is missing or
+  unavailable.
 
 ### Compact layout
 

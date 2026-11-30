@@ -19,6 +19,11 @@ export interface HassEntity {
     effect_list?: string[];
     effect?: string;
     rgb_color?: number[];
+    /** Light: the active color mode (color_temp, xy, rgb, brightness, …). */
+    color_mode?: string;
+    color_temp_kelvin?: number;
+    /** Select: the selectable options. */
+    options?: string[];
     /** Fan speed, 0…100 percent (HA convention). */
     percentage?: number;
     /** Percent per speed step, e.g. 10 for a 10-speed fan. */
@@ -136,9 +141,22 @@ export interface ShuttersCardConfig {
 
 // --- ru-lights-card config ----------------------------------------------------
 
+/** Per-light color presets, opened from the bulb in the room drilldown. */
+export interface LightPresetsConfig {
+  /** Hue white recipes: true (default) = all, false = none, or a list of
+   * recipe ids (energize, concentrate, read, relax, rest, nightlight). */
+  white?: boolean | string[];
+  /** Zigbee2MQTT gradient scene select; default
+   * `select.<light object id>_gradient_scene`. */
+  gradient_scene_entity?: string;
+  /** Gradient scene option ids to offer (e.g. honolulu, tokyo). */
+  gradient_scenes?: string[];
+}
+
 export interface LightConfig {
   entity: string;
   name?: string;
+  presets?: LightPresetsConfig;
 }
 
 export interface LightRoomConfig {

@@ -85,6 +85,10 @@ const mock = new MockHass(
       effectList: ["Static", "Flow", "Pulse"],
       effect: "Flow",
       rgbColor: [255, 106, 61],
+      // Hue gradient strip: color_temp for the white recipes and a
+      // Zigbee2MQTT gradient_scene select for the scene presets.
+      colorTemp: true,
+      gradientScenes: ["honolulu", "tokyo", "galaxy", "blossom"],
     },
     { entity: "light.office_1", name: "Bulb", on: true, brightness: 100 },
     {
@@ -289,7 +293,17 @@ const LIGHTS_CONFIG = {
     },
     {
       name: "Living room",
-      lights: [{ entity: "light.livingroom_strip", name: "Strip" }],
+      lights: [
+        {
+          entity: "light.livingroom_strip",
+          name: "Strip",
+          // nebula is not among the select's options and gets dropped;
+          // blossom has no catalog entry and gets the fallback look.
+          presets: {
+            gradient_scenes: ["honolulu", "tokyo", "galaxy", "nebula", "blossom"],
+          },
+        },
+      ],
     },
     {
       name: "Office",

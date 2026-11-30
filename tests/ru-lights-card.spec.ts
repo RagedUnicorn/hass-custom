@@ -6,7 +6,8 @@
  * Harness fixture: Kitchen (2 bulbs on at 80% + 1 off; Candle/Fireplace
  * effects on all three, Sparkle on bulb 3), Bedroom (1 off +
  * 1 UNAVAILABLE), Living room (strip on at 65% with Static/Flow/Pulse
- * effects, Flow active), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off);
+ * effects, Flow active; color_temp capable with a gradient_scene select and
+ * presets configured), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off);
  * scenes Relax / Focus / Movie / Everything.
  */
 
@@ -291,6 +292,146 @@ test.describe("drilldown", () => {
   });
 });
 
+test.describe("presets", () => {
+  // The strip is configured with presets (all white recipes + gradient
+  // scenes honolulu/tokyo/galaxy/nebula/blossom); its select only offers
+  // honolulu/tokyo/galaxy/blossom.
+  const SHEET = `${CARD} .sheet`;
+
+  async function openStripPresets(page: Page): Promise<void> {
+    await room(page, "Living room").locator(".room-row").click();
+    await page.locator(`${SHEET} .preset-pill`).click();
+  }
+
+  test("only lights with presets get the pill", async ({ page }) => {
+    await room(page, "Kitchen").locator(".room-row").click();
+    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveCount(0);
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveCount(3);
+  });
+
+  test("the pill shows the status until a preset matches", async ({ page }) => {
+    await room(page, "Living room").locator(".room-row").click();
+    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveText(/65%/);
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveCount(0);
+  });
+
+  test("opens the preset view and goes back to the room", async ({ page }) => {
+    await openStripPresets(page);
+    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Strip");
+    await expect(page.locator(`${SHEET} .bulbs`)).toHaveCount(0);
+    await expect(page.locator(`${SHEET} .preset.white`)).toHaveCount(6);
+    // nebula is not a select option and is dropped; blossom has no catalog
+    // entry and falls back to a title-cased name.
+    await expect(page.locator(`${SHEET} .preset.scene .preset-name`)).toHaveText(
+      ["Honolulu", "Tokyo", "Galaxy", "Blossom"]
+    );
+
+    await page.locator(`${SHEET} .close.back`).click();
+    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Living room");
+    await expect(page.locator(`${SHEET} .bulbs`)).toHaveCount(1);
+  });
+
+  test("a white recipe sets color temperature and brightness", async ({
+    page,
+  }) => {
+    await openStripPresets(page);
+    await page.locator(`${SHEET} .preset[data-preset="read"]`).click();
+    await expect
+      .poll(() => calls(page))
+      .toContainEqual({
+        domain: "light",
+        service: "turn_on",
+        data: {
+          entity_id: ["light.livingroom_strip"],
+          color_temp_kelvin: 2890,
+          brightness_pct: 100,
+        },
+      });
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "read"
+    );
+    await expect(page.locator(`${SHEET} .room-status`)).toHaveText(
+      "Living room · Read · 100%"
+    );
+  });
+
+  test("recipes sharing a color temperature are told apart by brightness", async ({
+    page,
+  }) => {
+    await openStripPresets(page);
+    await page.locator(`${SHEET} .preset[data-preset="rest"]`).click();
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "rest"
+    );
+    await page.locator(`${SHEET} .preset[data-preset="relax"]`).click();
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "relax"
+    );
+  });
+
+  test("a gradient scene goes through the select and wins over white", async ({
+    page,
+  }) => {
+    await openStripPresets(page);
+    await page.locator(`${SHEET} .preset[data-preset="read"]`).click();
+    await page.locator(`${SHEET} .preset[data-preset="tokyo"]`).click();
+    await expect
+      .poll(() => calls(page))
+      .toContainEqual({
+        domain: "select",
+        service: "select_option",
+        data: {
+          entity_id: "select.livingroom_strip_gradient_scene",
+          option: "tokyo",
+        },
+      });
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "tokyo"
+    );
+
+    // Back in the room view the pill names the active scene.
+    await page.locator(`${SHEET} .close.back`).click();
+    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveText(/Tokyo/);
+  });
+
+  test("a gradient scene on an off strip switches it on first", async ({
+    page,
+  }) => {
+    await room(page, "Living room").locator(".room-row").click();
+    await page.locator(`${SHEET} .toggle`).click();
+    await page.locator(`${SHEET} .preset-pill`).click();
+    await page.locator(`${SHEET} .preset[data-preset="galaxy"]`).click();
+    await expect
+      .poll(async () => (await calls(page)).slice(-2))
+      .toEqual([
+        {
+          domain: "light",
+          service: "turn_on",
+          data: { entity_id: ["light.livingroom_strip"] },
+        },
+        {
+          domain: "select",
+          service: "select_option",
+          data: {
+            entity_id: "select.livingroom_strip_gradient_scene",
+            option: "galaxy",
+          },
+        },
+      ]);
+  });
+
+  test("closing the sheet resets to the room view", async ({ page }) => {
+    await openStripPresets(page);
+    await page.locator(`${SHEET} .close:not(.back)`).click();
+    await room(page, "Living room").locator(".room-row").click();
+    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Living room");
+  });
+});
+
 test.describe("scenes", () => {
   test("activating a scene calls scene.turn_on and moves the recency ring", async ({
     page,
@@ -400,6 +541,22 @@ test.describe("wide layout", () => {
     await expect(wideRoom(page, "Living room")).toHaveClass(/\bselected\b/);
     await expect(wideRoom(page, "Kitchen")).not.toHaveClass(/\bselected\b/);
     await expect(page.locator(`${WIDE} .sheet`)).toBeHidden();
+  });
+
+  test("the preset view opens in the pane and resets on room change", async ({
+    page,
+  }) => {
+    await wideRoom(page, "Living room").locator(".room-row").click();
+    await page.locator(`${WIDE} .pane .preset-pill`).click();
+    const pane = page.locator(`${WIDE} .pane`);
+    await expect(pane.locator(".sheet-name")).toHaveText("Strip");
+    await expect(pane.locator(".preset")).toHaveCount(10);
+    // Back only — the pane has no close.
+    await expect(pane.locator(".close")).toHaveCount(1);
+    await expect(page.locator(`${WIDE} .sheet`)).toBeHidden();
+
+    await wideRoom(page, "Kitchen").locator(".room-row").click();
+    await expect(pane.locator(".sheet-name")).toHaveText("Kitchen");
   });
 
   test("the pane's controls act on the selected room", async ({ page }) => {

@@ -34,6 +34,8 @@ views:
             lights:
               - entity: light.hue_lightstrip_livingroom
                 name: Strip
+                presets:
+                  gradient_scenes: [honolulu, savanna_sunset, tokyo, galaxy]
           - name: Bedroom
             lights:
               - entity: light.hue_bulb_bedroom
