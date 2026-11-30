@@ -238,6 +238,8 @@ interface LightState {
   /** color_temp lights: the active mode and temperature. */
   colorMode: "color_temp" | "xy";
   colorTempKelvin?: number;
+  /** color_temp lights: the color last set with rgb_color (xy mode). */
+  rgb?: number[];
   /** Last selected gradient scene (the select's assumed state). */
   gradientScene: string | null;
   available: boolean;
@@ -826,6 +828,10 @@ export class MockHass {
               light.colorMode = "color_temp";
               light.colorTempKelvin = data.color_temp_kelvin;
             }
+            if (Array.isArray(data?.rgb_color) && light.spec.colorTemp) {
+              light.colorMode = "xy";
+              light.rgb = data.rgb_color as number[];
+            }
             break;
           case "turn_off":
             light.on = false;
@@ -1306,9 +1312,11 @@ export class MockHass {
           : {}),
         ...(light.spec.effectList ? { effect_list: light.spec.effectList } : {}),
         ...(light.on && light.effect ? { effect: light.effect } : {}),
-        ...(light.on && light.spec.rgbColor
-          ? { rgb_color: light.spec.rgbColor }
-          : {}),
+        ...(light.on && light.colorMode === "xy" && light.rgb
+          ? { rgb_color: light.rgb }
+          : light.on && light.spec.rgbColor
+            ? { rgb_color: light.spec.rgbColor }
+            : {}),
       },
     };
   }

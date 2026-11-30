@@ -63,12 +63,74 @@ a{color:#2a78d6}a:hover{color:#1b5fae}
 .p3-ic.dark{fill:#3B3B3B;filter:none}
 .p3-pn{font-size:11px;font-weight:600;color:var(--text);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .p3-pm{font-size:10px;font-weight:500;color:var(--muted);margin-top:-3px}
+.p3.tall{min-height:1720px}
+.p4-bulbs{flex-wrap:wrap;gap:12px}
 </style>
 </helmet>
 
 <section style="padding:28px 44px 22px;border-bottom:1px solid rgba(0,0,0,.08)">
   <div style="font:600 15px/1.3 system-ui,sans-serif;color:#1a1a1a">Home Assistant — custom light cards, exploration 1</div>
   <div style="margin-top:6px;font:400 12px/1.6 system-ui,sans-serif;color:rgba(0,0,0,.55);max-width:720px">Four card types per direction: room card (Kitchen, 3 bulbs), OmniGlow LightStrip card, scene selector, whole-home overview. All three options run on one shared simulated state — flipping a light in one updates the others. Entity names come from your MQTT list.</div>
+</section>
+
+<section class="dv-turn" id="t4">
+<div class="dv-thd"><a class="dv-tid" href="#t4">4</a><span class="dv-tname">Group presets — one White + Scenes set for a multi-part fixture (Hue Centris: ceiling + 4 spots)</span></div>
+<pre style="margin:0 0 20px;padding:10px 12px;background:rgba(0,0,0,.04);border-radius:6px;font:11px/1.5 ui-monospace,Menlo,monospace;color:rgba(0,0,0,.55);white-space:pre-wrap;max-width:820px">Builds on 3a. A room can bundle several of its lights into a preset group (here "Centris" = Ceiling + Spot 1–4) that gets ONE pair of grids instead of one per light. White applies the recipe to every member in one light.turn_on. These lights have no gradient select, so a scene paints the members with its palette, the way the Hue app does for non-gradient lights: member 1 gets color 1, member 2 color 2, and so on, wrapping round. The scene tiles show that as a split swatch (one slice per palette color), unlike the strip's smooth gradient. Every member's status line names the group's active preset. Dragging one member's bar keeps a scene active but ends a white recipe.
+
+rooms:
+  - name: Workshop
+    lights: [Ceiling, Spot 1–4, Strip]
+    preset_groups:
+      - name: Centris
+        lights: [light.hue_ceiling_light_workshop_1, light.hue_spot_workshop_1, …_2, …_3, …_4]
+        presets: { white: true, scenes: [honolulu, savanna_sunset, tokyo, …] }</pre>
+<div class="dv-opts">
+<sc-for list="{{ p4Variants }}" as="v" hint-placeholder-count="2">
+<div class="dv-opt" id="{{ v.id }}" data-screen-label="{{ v.label }}">
+  <div class="dv-olabel"><a class="dv-oid" href="{{ v.href }}">{{ v.id }}</a>{{ v.label }}</div>
+  <div class="dv-card" style="width:390px">
+    <div class="{{ v.cls }}">
+      <div class="p3-bgtitle">Lights</div>
+      <div class="p3-scrim">
+        <div class="p3-sheet">
+          <div class="p3-head">
+            <div class="p3-dot"><div class="d"></div></div>
+            <div class="p3-ht"><div class="p3-hn">Workshop</div><div class="p3-hs">6 of 6 on · {{ p4.avg }}%</div></div>
+            <div class="p3-round">&#10005;</div>
+          </div>
+          <div class="p3-panel p3-bulbs p4-bulbs">
+            <sc-for list="{{ p4.bulbs }}" as="b" hint-placeholder-count="6">
+              <div class="p3-bulb">
+                <div class="p3-bar" onPointerDown="{{ b.drag }}"><div class="p3-barf" style="{{ b.fill }}"></div></div>
+                <div class="p3-bn">{{ b.name }}</div>
+                <div class="p3-bs">{{ b.status }}</div>
+                <div class="p3-tg"><div class="k"></div></div>
+              </div>
+            </sc-for>
+          </div>
+          <sc-for list="{{ p4.panels }}" as="pn" hint-placeholder-count="4">
+            <div class="p3-panel">
+              <div class="p3-pt">{{ pn.title }}</div>
+              <div class="{{ pn.gridCls }}">
+                <sc-for list="{{ pn.tiles }}" as="p" hint-placeholder-count="6">
+                  <div class="{{ p.cls }}" onClick="{{ p.apply }}">
+                    <div class="p3-sw" style="{{ p.bg }}"><svg class="{{ p.icCls }}" viewBox="0 0 24 24"><path d="{{ p.icon }}"/></svg></div>
+                    <div class="p3-pn">{{ p.name }}</div>
+                    <div class="p3-pm">{{ p.meta }}</div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+          <div class="p3-acts"><div class="p3-act"><span class="p3-cd on"></span>All on</div><div class="p3-act"><span class="p3-cd"></span>All off</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</sc-for>
+</div>
+<p class="dv-next">Try next: "tint each member's bar with its scene color" · "split the Centris into a Ceiling and a Spots group" · "wide pane version"</p>
 </section>
 
 <section class="dv-turn" id="t3">
@@ -710,6 +772,65 @@ class Component extends DCLogic {
     };
   }
 
+  // Turn 4 — group presets: a scene paints the members with its palette
+  PALETTES = {
+    honolulu: ['#ffcf5c', '#ff7a45', '#ff4f8b'],
+    savanna_sunset: ['#ffd166', '#f77f00', '#c2410c'],
+    tropical_twilight: ['#ff8fa3', '#a855f7', '#3b82f6'],
+    tokyo: ['#ff3d81', '#7c3aed', '#22d3ee'],
+    galaxy: ['#1e1b4b', '#7c3aed', '#ec4899'],
+    blue_lagoon: ['#a5f3fc', '#22d3ee', '#2563eb'],
+    autumn_gold: ['#fde68a', '#f59e0b', '#b45309'],
+    nebula: ['#312e81', '#c026d3', '#fb7185']
+  };
+
+  pie(colors) {
+    const n = colors.length;
+    return 'conic-gradient(' + colors.map((c, i) => c + ' ' + Math.round(i * 360 / n) + 'deg ' + Math.round((i + 1) * 360 / n) + 'deg').join(',') + ')';
+  }
+
+  p4Vals() {
+    const s = this.state.p4 || { group: 'tokyo', strip: 'read', bri: [80, 80, 80, 80, 80], stripBri: 100 };
+    const set = (patch) => this.setState((st) => ({ p4: { ...(st.p4 || s), ...patch } }));
+    const nameOf = (id) => (this.WHITE_RECIPES.find((w) => w.id === id) || this.GRADIENT_SCENES.find((g) => g.id === id) || {}).name;
+    const isWhite = (id) => this.WHITE_RECIPES.some((w) => w.id === id);
+    const status = (id, bri) => (id ? nameOf(id) + ' · ' : '') + bri + '%';
+    const members = ['Ceiling', 'Spot 1', 'Spot 2', 'Spot 3', 'Spot 4'];
+    const all = [...s.bri, s.stripBri];
+    const whiteTiles = (active, apply) => this.WHITE_RECIPES.map((w) => ({
+      name: w.name, meta: w.k + ' K', icon: this.MDI[w.icon], icCls: 'p3-ic dark', bg: { background: w.tint },
+      cls: active === w.id ? 'p3-p cur' : 'p3-p', apply: () => apply(w)
+    }));
+    const sceneTiles = (active, bg, apply) => this.GRADIENT_SCENES.map((g) => ({
+      name: g.name, meta: '', icon: this.MDI[g.icon], icCls: 'p3-ic', bg: { background: bg(g) },
+      cls: active === g.id ? 'p3-p cur' : 'p3-p', apply: () => apply(g)
+    }));
+    return {
+      avg: Math.round(all.reduce((a, b) => a + b, 0) / all.length),
+      bulbs: [
+        ...members.map((name, i) => ({
+          name, status: status(s.group, s.bri[i]), fill: { height: s.bri[i] + '%' },
+          drag: this.vSlide((p) => set({
+            bri: s.bri.map((b, j) => (j === i ? Math.max(1, p) : b)),
+            group: isWhite(s.group) ? null : s.group
+          }))
+        })),
+        { name: 'Strip', status: status(s.strip, s.stripBri), fill: { height: s.stripBri + '%' },
+          drag: this.vSlide((p) => set({ stripBri: Math.max(1, p), strip: isWhite(s.strip) ? null : s.strip })) }
+      ],
+      panels: [
+        { title: 'Centris · White', gridCls: 'p3-grid p3-g3',
+          tiles: whiteTiles(s.group, (w) => set({ group: w.id, bri: members.map(() => w.bri) })) },
+        { title: 'Centris · Scenes', gridCls: 'p3-grid p3-g4',
+          tiles: sceneTiles(s.group, (g) => this.pie(this.PALETTES[g.id]), (g) => set({ group: g.id })) },
+        { title: 'Strip · White', gridCls: 'p3-grid p3-g3',
+          tiles: whiteTiles(s.strip, (w) => set({ strip: w.id, stripBri: w.bri })) },
+        { title: 'Strip · Scenes', gridCls: 'p3-grid p3-g4',
+          tiles: sceneTiles(s.strip, (g) => g.g, (g) => set({ strip: g.id })) }
+      ]
+    };
+  }
+
   clamp(v) { return Math.max(0, Math.min(100, Math.round(v))); }
 
   hSlide(cb) {
@@ -985,6 +1106,11 @@ class Component extends DCLogic {
     return {
       kitchen, strip, scenes, rooms, allOff,
       p3: this.p3Vals(),
+      p4: this.p4Vals(),
+      p4Variants: [
+        { id: '4a', href: '#4a', label: 'Centris group presets, light — tap a tile, drag a spot bar', cls: 'p3 tall' },
+        { id: '4b', href: '#4b', label: 'Dark variant of 4a — shared state', cls: 'p3 tall dk' }
+      ],
       p3Variants: [
         { id: '3a', href: '#3a', label: 'Per-light presets inline, light — tap a tile, drag the Strip bar', cls: 'p3' },
         { id: '3b', href: '#3b', label: 'Dark variant of 3a — shared state', cls: 'p3 dk' }

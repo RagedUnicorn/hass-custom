@@ -141,7 +141,7 @@ export interface ShuttersCardConfig {
 
 // --- ru-lights-card config ----------------------------------------------------
 
-/** Per-light color presets, opened from the bulb in the room drilldown. */
+/** Per-light color presets, shown in the room drilldown. */
 export interface LightPresetsConfig {
   /** Hue white recipes: true (default) = all, false = none, or a list of
    * recipe ids (energize, concentrate, read, relax, rest, nightlight). */
@@ -159,9 +159,25 @@ export interface LightConfig {
   presets?: LightPresetsConfig;
 }
 
+/** Presets shared by several lights of a room (e.g. a Hue Centris: ceiling +
+ * spots), shown as one White + Scenes set. */
+export interface PresetGroupConfig {
+  name: string;
+  /** Light entity ids — each must be one of the room's lights. Scene colors
+   * go out in this order. */
+  lights: string[];
+  presets?: {
+    /** As LightPresetsConfig.white. */
+    white?: boolean | string[];
+    /** Hue scene ids (honolulu, tokyo, …), painted from their palette. */
+    scenes?: string[];
+  };
+}
+
 export interface LightRoomConfig {
   name: string;
   lights: LightConfig[];
+  preset_groups?: PresetGroupConfig[];
 }
 
 export interface SceneConfig {

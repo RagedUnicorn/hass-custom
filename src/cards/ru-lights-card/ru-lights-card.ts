@@ -3,7 +3,8 @@
  * per-room tiles with a drag-to-dim brightness slider, a scenes panel, and a
  * drilldown overlay (bottom sheet on phones, centered dialog on wide screens)
  * with per-bulb dimmer bars, toggles, and light-strip effect chips — or, for
- * lights configured with presets, Hue white recipe and gradient scene grids.
+ * lights and preset groups configured with presets, Hue white recipe and
+ * scene grids.
  *
  * YAML-only configuration; see README for the full schema.
  */
@@ -16,7 +17,9 @@ import { navigate } from "../../navigate";
 import type {
   HomeAssistant,
   LightConfig,
+  LightRoomConfig,
   LightsCardConfig,
+  PresetGroupConfig,
   SceneConfig,
 } from "../../types";
 import {
@@ -29,11 +32,28 @@ import {
   type RoomView,
 } from "./light-state";
 import {
+  buildGroupPresets,
   buildLightPresets,
+  GRADIENT_SCENES,
   hasPresets,
+  hexToRgb,
+  paletteColorFor,
   WHITE_RECIPES,
+  type LightPresetsView,
   type PresetTile,
 } from "./presets";
+
+/** One rendered preset set — a single light's or a preset group's. */
+interface PresetSet {
+  key: string;
+  /** "Strip" / "Centris"; null when the room's only light needs no name. */
+  title: string | null;
+  /** Data attribute for the panels: the light entity or the group name. */
+  attr: { light?: string; group?: string };
+  view: LightPresetsView;
+  /** The lights a tap targets — one light, or the group's members in order. */
+  members: LightView[];
+}
 import { cardStyles } from "./styles";
 
 const CARD_TYPE = "ru-lights-card";
@@ -59,9 +79,6 @@ export class RuLightsCard extends LitElement {
   /** Index into config.rooms shown in the wide layout's detail pane. Unlike
    * _detailRoom it never closes — the pane always shows a room. */
   private _paneRoom = 0;
-
-  /** Entity of the light whose preset view replaces the drilldown content, or
-   * null for the room view. */
 
   /** Live values (drag key → 0..100) of dims in progress. */
   private _drag: Record<string, number> = {};
@@ -90,6 +107,7 @@ export class RuLightsCard extends LitElement {
         }
         if (light.presets !== undefined) this._validatePresets(light);
       }
+      if (room.preset_groups !== undefined) this._validateGroups(room);
     }
     if (config.layout && !["full", "compact"].includes(config.layout)) {
       throw new Error(`${CARD_TYPE}: "layout" must be "full" or "compact"`);
@@ -123,21 +141,7 @@ export class RuLightsCard extends LitElement {
       throw new Error(`${CARD_TYPE}: ${where} "presets" must be a mapping`);
     }
     const { white, gradient_scene_entity, gradient_scenes } = presets;
-    if (white !== undefined && typeof white !== "boolean") {
-      if (!Array.isArray(white)) {
-        throw new Error(
-          `${CARD_TYPE}: ${where} presets.white must be true, false or a list of recipe ids`
-        );
-      }
-      for (const id of white) {
-        if (!WHITE_RECIPES.some((recipe) => recipe.id === id)) {
-          throw new Error(
-            `${CARD_TYPE}: ${where} unknown white recipe "${id}" — expected one of ` +
-              WHITE_RECIPES.map((recipe) => recipe.id).join(", ")
-          );
-        }
-      }
-    }
+    this._validateWhite(where, white);
     if (
       gradient_scene_entity !== undefined &&
       !gradient_scene_entity.startsWith("select.")
@@ -154,6 +158,85 @@ export class RuLightsCard extends LitElement {
       throw new Error(
         `${CARD_TYPE}: ${where} presets.gradient_scenes must be a list of scene ids`
       );
+    }
+  }
+
+  private _validateWhite(where: string, white: unknown): void {
+    if (white === undefined || typeof white === "boolean") return;
+    if (!Array.isArray(white)) {
+      throw new Error(
+        `${CARD_TYPE}: ${where} presets.white must be true, false or a list of recipe ids`
+      );
+    }
+    for (const id of white) {
+      if (!WHITE_RECIPES.some((recipe) => recipe.id === id)) {
+        throw new Error(
+          `${CARD_TYPE}: ${where} unknown white recipe "${id}" — expected one of ` +
+            WHITE_RECIPES.map((recipe) => recipe.id).join(", ")
+        );
+      }
+    }
+  }
+
+  private _validateGroups(room: LightRoomConfig): void {
+    const groups = room.preset_groups;
+    if (!Array.isArray(groups)) {
+      throw new Error(
+        `${CARD_TYPE}: room "${room.name}" "preset_groups" must be a list`
+      );
+    }
+    const roomLights = new Set(room.lights.map((light) => light.entity));
+    const grouped = new Set<string>();
+    for (const group of groups) {
+      if (!group || typeof group !== "object" || !group.name) {
+        throw new Error(
+          `${CARD_TYPE}: room "${room.name}" — every preset group needs a "name"`
+        );
+      }
+      const where = `preset group "${group.name}"`;
+      if (!Array.isArray(group.lights) || group.lights.length === 0) {
+        throw new Error(`${CARD_TYPE}: ${where} needs a non-empty "lights" list`);
+      }
+      for (const entity of group.lights) {
+        if (!roomLights.has(entity)) {
+          throw new Error(
+            `${CARD_TYPE}: ${where} lists "${entity}", which is not a light of room "${room.name}"`
+          );
+        }
+        if (grouped.has(entity)) {
+          throw new Error(
+            `${CARD_TYPE}: "${entity}" is in more than one preset group`
+          );
+        }
+        grouped.add(entity);
+      }
+      const presets = group.presets ?? {};
+      if (typeof presets !== "object" || Array.isArray(presets)) {
+        throw new Error(`${CARD_TYPE}: ${where} "presets" must be a mapping`);
+      }
+      this._validateWhite(where, presets.white);
+      if (presets.scenes !== undefined) {
+        if (!Array.isArray(presets.scenes)) {
+          throw new Error(
+            `${CARD_TYPE}: ${where} presets.scenes must be a list of scene ids`
+          );
+        }
+        for (const id of presets.scenes) {
+          if (!GRADIENT_SCENES[id]) {
+            throw new Error(
+              `${CARD_TYPE}: ${where} unknown scene "${id}" — expected one of ` +
+                Object.keys(GRADIENT_SCENES).join(", ")
+            );
+          }
+        }
+      }
+    }
+    for (const light of room.lights) {
+      if (grouped.has(light.entity) && light.presets !== undefined) {
+        throw new Error(
+          `${CARD_TYPE}: light "${light.entity}" has its own presets and is in a preset group — pick one`
+        );
+      }
     }
   }
 
@@ -402,54 +485,72 @@ export class RuLightsCard extends LitElement {
     `;
   }
 
-  /** A light with presets gets its White and Scenes grids right in the room
-   * view, in place of the effect chips. A room with several such lights
-   * names the light in each panel title. */
-  private _renderPresets(room: RoomView, lights: LightView[]): TemplateResult {
+  /** The room's preset sets: its preset groups first, then each light with
+   * its own presets. */
+  private _presetSets(room: RoomView): PresetSet[] {
+    const byEntity = new Map(room.lights.map((light) => [light.entity, light]));
+    const groups = (room.config.preset_groups ?? []).map(
+      (group: PresetGroupConfig): PresetSet => {
+        const members = group.lights
+          .map((entity) => byEntity.get(entity))
+          .filter((light): light is LightView => light !== undefined);
+        return {
+          key: `group:${group.name}`,
+          title: group.name,
+          attr: { group: group.name },
+          view: buildGroupPresets(group, members),
+          members,
+        };
+      }
+    );
     const named = room.lights.length > 1;
-    return html`${lights.map((light) => {
-      const presets = buildLightPresets(this.hass!, light.config, light);
-      const title = (kind: string) => (named ? `${light.name} · ${kind}` : kind);
-      return html`
-        ${presets.whites.length
+    const lights = room.lights
+      .filter((light) => hasPresets(light.config))
+      .map(
+        (light): PresetSet => ({
+          key: light.entity,
+          title: named ? light.name : null,
+          attr: { light: light.entity },
+          view: buildLightPresets(this.hass!, light.config, light),
+          members: [light],
+        })
+      );
+    return [...groups, ...lights];
+  }
+
+  /** Each preset set gets its White and Scenes grids right in the room view,
+   * in place of the effect chips. A room with several lights names the light
+   * (or the group) in each panel title. */
+  private _renderPresets(sets: PresetSet[]): TemplateResult {
+    return html`${sets.map((set) => {
+      const title = (kind: string) =>
+        set.title ? `${set.title} · ${kind}` : kind;
+      const panel = (kind: "White" | "Scenes", tiles: PresetTile[]) =>
+        tiles.length
           ? html`
-              <div class="panel presets" data-light=${light.entity}>
-                <div class="panel-title">${title("White")}</div>
-                <div class="preset-grid white">
-                  ${presets.whites.map((tile) =>
-                    this._renderPresetTile(light, tile, presets.sceneEntity)
-                  )}
+              <div
+                class="panel presets"
+                data-light=${set.attr.light ?? nothing}
+                data-group=${set.attr.group ?? nothing}
+              >
+                <div class="panel-title">${title(kind)}</div>
+                <div class="preset-grid ${kind === "White" ? "white" : "scenes"}">
+                  ${tiles.map((tile) => this._renderPresetTile(set, tile))}
                 </div>
               </div>
             `
-          : nothing}
-        ${presets.scenes.length
-          ? html`
-              <div class="panel presets" data-light=${light.entity}>
-                <div class="panel-title">${title("Scenes")}</div>
-                <div class="preset-grid scenes">
-                  ${presets.scenes.map((tile) =>
-                    this._renderPresetTile(light, tile, presets.sceneEntity)
-                  )}
-                </div>
-              </div>
-            `
-          : nothing}
-      `;
+          : nothing;
+      return html`${panel("White", set.view.whites)}${panel("Scenes", set.view.scenes)}`;
     })}`;
   }
 
-  private _renderPresetTile(
-    light: LightView,
-    tile: PresetTile,
-    sceneEntity: string | null
-  ): TemplateResult {
+  private _renderPresetTile(set: PresetSet, tile: PresetTile): TemplateResult {
     return html`
       <button
         class="preset ${tile.kind} ${tile.active ? "active" : ""}"
         data-preset=${tile.id}
-        ?disabled=${!light.available}
-        @click=${() => this._applyPreset(light, tile, sceneEntity)}
+        ?disabled=${!set.members.some((light) => light.available)}
+        @click=${() => this._applyPreset(set, tile)}
       >
         <div class="preset-swatch" style=${styleMap({ background: tile.swatch })}>
           <ha-icon .icon=${tile.icon}></ha-icon>
@@ -483,16 +584,22 @@ export class RuLightsCard extends LitElement {
   }
 
   private _renderDetailBody(room: RoomView): TemplateResult {
-    const presetLights = room.lights.filter((light) =>
-      hasPresets(light.config)
-    );
+    const sets = this._presetSets(room);
+    // A light's status names the active preset of its set ("Read · 100%").
+    const activeName = new Map<string, string>();
+    for (const set of sets) {
+      if (!set.view.active) continue;
+      for (const light of set.members) {
+        activeName.set(light.entity, set.view.active.name);
+      }
+    }
     return html`
       <div class="panel bulbs">
-        ${room.lights.map((light) => this._renderBulb(light))}
+        ${room.lights.map((light) =>
+          this._renderBulb(light, activeName.get(light.entity))
+        )}
       </div>
-      ${presetLights.length
-        ? this._renderPresets(room, presetLights)
-        : this._renderEffects(room)}
+      ${sets.length ? this._renderPresets(sets) : this._renderEffects(room)}
     `;
   }
 
@@ -516,7 +623,7 @@ export class RuLightsCard extends LitElement {
     `;
   }
 
-  private _renderBulb(light: LightView): TemplateResult {
+  private _renderBulb(light: LightView, preset?: string): TemplateResult {
     const dragging = this._drag[light.entity] !== undefined;
     const fill =
       this._drag[light.entity] ??
@@ -553,7 +660,7 @@ export class RuLightsCard extends LitElement {
           : nothing}
         <div class="bulb-name">${light.name}</div>
         <div class="bulb-status ${light.on ? "on" : ""}">
-          ${this._presetStatus(light, status, dragging)}
+          ${preset && !dragging && light.on ? `${preset} · ${status}` : status}
         </div>
         <button
           class="toggle ${light.on ? "on" : ""}"
@@ -564,18 +671,6 @@ export class RuLightsCard extends LitElement {
         </button>
       </div>
     `;
-  }
-
-  /** A light with presets prefixes its status with the active preset's
-   * name ("Read · 100%"); while dimming only the live percentage shows. */
-  private _presetStatus(
-    light: LightView,
-    status: string,
-    dragging: boolean
-  ): string {
-    if (dragging || !light.on || !hasPresets(light.config)) return status;
-    const active = buildLightPresets(this.hass!, light.config, light).active;
-    return active ? `${active.name} · ${status}` : status;
   }
 
   /** One effects panel for the whole room — a room of identical Hue bulbs
@@ -753,24 +848,41 @@ export class RuLightsCard extends LitElement {
     );
   }
 
-  /** White recipe: color temperature + brightness in one turn_on. Gradient
-   * scene: the Zigbee2MQTT select — switched on first if the light is off, so
-   * the scene lands on a lit strip. */
-  private _applyPreset(
-    light: LightView,
-    tile: PresetTile,
-    sceneEntity: string | null
-  ): void {
+  /** White recipe: color temperature + brightness in one turn_on for every
+   * available member. Group scene: each member gets its palette color, one
+   * turn_on per color. Gradient scene: the Zigbee2MQTT select — switched on
+   * first if the light is off, so the scene lands on a lit strip. */
+  private _applyPreset(set: PresetSet, tile: PresetTile): void {
     if (tile.kind === "white") {
       const recipe = WHITE_RECIPES.find((r) => r.id === tile.id);
       if (!recipe) return;
-      this._call("turn_on", [light.entity], {
-        color_temp_kelvin: recipe.kelvin,
-        brightness_pct: recipe.brightnessPct,
-      });
+      this._call(
+        "turn_on",
+        set.members.filter((l) => l.available).map((l) => l.entity),
+        {
+          color_temp_kelvin: recipe.kelvin,
+          brightness_pct: recipe.brightnessPct,
+        }
+      );
       return;
     }
-    if (!sceneEntity) return;
+    if (set.attr.group !== undefined) {
+      const palette = GRADIENT_SCENES[tile.id]?.palette;
+      if (!palette) return;
+      const byColor = new Map<string, string[]>();
+      set.members.forEach((light, index) => {
+        if (!light.available) return;
+        const color = paletteColorFor(palette, index);
+        byColor.set(color, [...(byColor.get(color) ?? []), light.entity]);
+      });
+      for (const [color, entities] of byColor) {
+        this._call("turn_on", entities, { rgb_color: hexToRgb(color) });
+      }
+      return;
+    }
+    const light = set.members[0];
+    const sceneEntity = set.view.sceneEntity;
+    if (!light || !sceneEntity) return;
     if (!light.on) this._call("turn_on", [light.entity]);
     void this.hass?.callService("select", "select_option", {
       entity_id: sceneEntity,

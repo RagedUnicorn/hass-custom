@@ -7,7 +7,9 @@
  * effects on all three, Sparkle on bulb 3), Bedroom (1 off +
  * 1 UNAVAILABLE), Living room (strip on at 65% with Static/Flow/Pulse
  * effects, Flow active; color_temp capable with a gradient_scene select and
- * presets configured, so its room shows preset grids instead of effects), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off);
+ * presets configured, so its room shows preset grids instead of effects), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off),
+ * Workshop (ceiling + 3 spots, all off, color_temp capable, grouped into the
+ * "Centris" preset group with all white recipes + honolulu/tokyo/galaxy);
  * scenes Relax / Focus / Movie / Everything.
  */
 
@@ -36,9 +38,9 @@ test.beforeEach(async ({ page }) => {
 
 test("renders title, summary and all rooms", async ({ page }) => {
   await expect(page.locator(`${CARD} .title`)).toHaveText("Lights");
-  // 4 of the 7 available lights are on (2 kitchen bulbs, strip, office).
-  await expect(page.locator(`${CARD} .summary`)).toHaveText("4 of 7 lights on");
-  await expect(page.locator(`${CARD} .room`)).toHaveCount(5);
+  // 4 of the 11 available lights are on (2 kitchen bulbs, strip, office).
+  await expect(page.locator(`${CARD} .summary`)).toHaveText("4 of 11 lights on");
+  await expect(page.locator(`${CARD} .room`)).toHaveCount(6);
   await expect(room(page, "Kitchen").locator(".room-status")).toHaveText(
     "2 of 3 on · 80%"
   );
@@ -87,6 +89,10 @@ test("global chips target every available light", async ({ page }) => {
     "light.livingroom_strip",
     "light.office_1",
     "light.entry_1",
+    "light.workshop_ceiling",
+    "light.workshop_spot_1",
+    "light.workshop_spot_2",
+    "light.workshop_spot_3",
   ]);
   await expect(page.locator(`${CARD} .summary`)).toHaveText("All off");
 });
@@ -569,13 +575,13 @@ test.describe("compact layout", () => {
   test("renders one chip per room, lit rooms with their brightness", async ({
     page,
   }) => {
-    await expect(page.locator(`${COMPACT} .room-chip`)).toHaveCount(5);
+    await expect(page.locator(`${COMPACT} .room-chip`)).toHaveCount(6);
     await expect(page.locator(`${COMPACT} .rooms`)).toHaveCount(0);
     await expect(chip(page, "Kitchen")).toHaveClass(/\bon\b/);
     await expect(chip(page, "Kitchen")).toContainText("Kitchen 80%");
     await expect(chip(page, "Entry")).not.toHaveClass(/\bon\b/);
     await expect(page.locator(`${COMPACT} .summary`)).toContainText(
-      "4 of 7 lights on"
+      "4 of 11 lights on"
     );
   });
 
@@ -597,5 +603,118 @@ test.describe("compact layout", () => {
   test("the header opens navigation_path", async ({ page }) => {
     await page.locator(`${COMPACT} .header.link`).click();
     expect(new URL(page.url()).pathname).toBe("/dev/nav/lights");
+  });
+});
+
+test.describe("preset groups", () => {
+  const SHEET = `${CARD} .sheet`;
+  const MEMBERS = [
+    "light.workshop_ceiling",
+    "light.workshop_spot_1",
+    "light.workshop_spot_2",
+    "light.workshop_spot_3",
+  ];
+
+  async function openWorkshop(page: Page): Promise<void> {
+    await room(page, "Workshop").locator(".room-row").click();
+  }
+
+  test("a group gets one named White + Scenes set, not one per light", async ({
+    page,
+  }) => {
+    await openWorkshop(page);
+    await expect(page.locator(`${SHEET} .bulb`)).toHaveCount(4);
+    await expect(page.locator(`${SHEET} .panel-title`)).toHaveText([
+      "Centris · White",
+      "Centris · Scenes",
+    ]);
+    await expect(page.locator(`${SHEET} .presets[data-group="Centris"]`)).toHaveCount(2);
+    await expect(page.locator(`${SHEET} .preset.white`)).toHaveCount(6);
+    await expect(page.locator(`${SHEET} .preset.scene .preset-name`)).toHaveText([
+      "Honolulu",
+      "Tokyo",
+      "Galaxy",
+    ]);
+    await expect(page.locator(`${SHEET} .effects`)).toHaveCount(0);
+  });
+
+  test("a white recipe goes to every member in one call", async ({ page }) => {
+    await openWorkshop(page);
+    await page.locator(`${SHEET} .preset[data-preset="relax"]`).click();
+    await expect
+      .poll(() => calls(page))
+      .toContainEqual({
+        domain: "light",
+        service: "turn_on",
+        data: { entity_id: MEMBERS, color_temp_kelvin: 2237, brightness_pct: 56 },
+      });
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "relax"
+    );
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText(
+      Array(4).fill("Relax · 56%")
+    );
+  });
+
+  test("a scene paints the members with its palette, wrapping round", async ({
+    page,
+  }) => {
+    await openWorkshop(page);
+    await page.locator(`${SHEET} .preset[data-preset="tokyo"]`).click();
+    // Tokyo = pink, violet, cyan: the 4th member wraps back to pink.
+    await expect.poll(() => calls(page)).toEqual([
+      {
+        domain: "light",
+        service: "turn_on",
+        data: {
+          entity_id: ["light.workshop_ceiling", "light.workshop_spot_3"],
+          rgb_color: [255, 61, 129],
+        },
+      },
+      {
+        domain: "light",
+        service: "turn_on",
+        data: { entity_id: ["light.workshop_spot_1"], rgb_color: [124, 58, 237] },
+      },
+      {
+        domain: "light",
+        service: "turn_on",
+        data: { entity_id: ["light.workshop_spot_2"], rgb_color: [34, 211, 238] },
+      },
+    ]);
+    // Galaxy shares Tokyo's violet but not its pink/cyan, so only Tokyo lights up.
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveCount(1);
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "tokyo"
+    );
+    await expect(page.locator(`${SHEET} .bulb-status`).first()).toHaveText(
+      "Tokyo · 80%"
+    );
+  });
+
+  test("switching from a scene to white ends the scene", async ({ page }) => {
+    await openWorkshop(page);
+    await page.locator(`${SHEET} .preset[data-preset="honolulu"]`).click();
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "honolulu"
+    );
+    await page.locator(`${SHEET} .preset[data-preset="read"]`).click();
+    await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
+      "data-preset",
+      "read"
+    );
+  });
+
+  test("a scene's swatch is split, one slice per palette color", async ({
+    page,
+  }) => {
+    await openWorkshop(page);
+    const bg = await page
+      .locator(`${SHEET} .preset[data-preset="tokyo"] .preset-swatch`)
+      .evaluate((el) => getComputedStyle(el).backgroundImage);
+    expect(bg).toContain("conic-gradient");
   });
 });

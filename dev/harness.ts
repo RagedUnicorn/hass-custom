@@ -97,6 +97,12 @@ const mock = new MockHass(
       on: false,
       supportsBrightness: false,
     },
+    // Hue Centris-style fixture: a ceiling light + spots, all off, grouped
+    // into one preset set (white recipes + palette-painted scenes).
+    { entity: "light.workshop_ceiling", name: "Ceiling", brightness: 80, colorTemp: true },
+    { entity: "light.workshop_spot_1", name: "Spot 1", brightness: 80, colorTemp: true },
+    { entity: "light.workshop_spot_2", name: "Spot 2", brightness: 80, colorTemp: true },
+    { entity: "light.workshop_spot_3", name: "Spot 3", brightness: 80, colorTemp: true },
   ],
   [
     {
@@ -312,6 +318,27 @@ const LIGHTS_CONFIG = {
     {
       name: "Entry",
       lights: [{ entity: "light.entry_1", name: "Bulb" }],
+    },
+    {
+      name: "Workshop",
+      lights: [
+        { entity: "light.workshop_ceiling", name: "Ceiling" },
+        { entity: "light.workshop_spot_1", name: "Spot 1" },
+        { entity: "light.workshop_spot_2", name: "Spot 2" },
+        { entity: "light.workshop_spot_3", name: "Spot 3" },
+      ],
+      preset_groups: [
+        {
+          name: "Centris",
+          lights: [
+            "light.workshop_ceiling",
+            "light.workshop_spot_1",
+            "light.workshop_spot_2",
+            "light.workshop_spot_3",
+          ],
+          presets: { white: true, scenes: ["honolulu", "tokyo", "galaxy"] },
+        },
+      ],
     },
   ],
   scenes: [

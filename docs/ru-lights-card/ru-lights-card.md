@@ -50,7 +50,7 @@ scenes: # optional — panel hidden when omitted
 | `navigation_path` | string | — | Compact layout: the header opens this path, e.g. `/home-dashboard/lights` |
 
 Each light in `lights` takes `entity`, an optional `name`, and optional
-`presets`.
+`presets`. A room can also take `preset_groups` (see "Preset groups" below).
 
 ### Color presets
 
@@ -94,6 +94,53 @@ titles carry the light's name ("Strip · White").
   hidden, and the scenes grid disappears while the select is missing or
   unavailable.
 
+### Preset groups
+
+A fixture made of several lights, such as a Hue Centris (a ceiling light plus
+spots, each its own light entity), can share one set of presets. List its
+lights in a `preset_groups` entry of the room. The group gets one White and
+one Scenes grid, titled with its name ("Centris · White"), and every member's
+status line names the group's active preset.
+
+```yaml
+- name: Workshop
+  lights:
+    - entity: light.hue_ceiling_light_workshop_1
+      name: Ceiling
+    - entity: light.hue_spot_workshop_1
+      name: Spot 1
+    - entity: light.hue_spot_workshop_2
+      name: Spot 2
+  preset_groups:
+    - name: Centris
+      lights:
+        - light.hue_ceiling_light_workshop_1
+        - light.hue_spot_workshop_1
+        - light.hue_spot_workshop_2
+      presets:
+        white: true # default; false, or a list of recipe ids
+        scenes: [honolulu, savanna_sunset, tokyo, galaxy]
+```
+
+| Group option     | Type         | Default      | Description |
+|------------------|--------------|--------------|-------------|
+| `name`           | string       | **required** | Shown in the panel titles |
+| `lights`         | list         | **required** | Light entity ids, each one of the room's lights; scene colors go out in this order |
+| `presets.white`  | bool \| list | `true`       | As for a single light |
+| `presets.scenes` | list         | —            | Scene ids from the catalog: `honolulu`, `savanna_sunset`, `tropical_twilight`, `tokyo`, `galaxy`, `blue_lagoon`, `autumn_gold`, `nebula` |
+
+- A white recipe goes to every available member in one `light.turn_on`. It is
+  highlighted while every lit member shows it.
+- A scene paints the members with its palette, the way the Hue app spreads a
+  scene over lights without a gradient: the first member gets the first color,
+  the second the second, and so on, starting over when the palette runs out.
+  Each color is one `light.turn_on` with `rgb_color`, which also switches an
+  off member on. The tile's swatch is split into one slice per color. A scene
+  is highlighted while every lit member shows its color (by hue, so dimming a
+  member keeps it).
+- A light can be in one group only, and a grouped light can't also have its
+  own `presets`.
+
 ### Compact layout
 
 `layout: compact` turns the card into a summary for a dashboard's main view:
@@ -130,8 +177,8 @@ rooms: # same rooms as the full card
   plus a preview bar tinted from the first lit light's color. A chip sets the
   effect on every light in the room that offers it; it is highlighted while
   every lit light offering it runs it.
-  A room with a light that configures `presets` shows the preset grids
-  instead.
+  A room with a light that configures `presets`, or with a preset group,
+  shows the preset grids instead.
 - The drilldown keeps the page behind it still: wheel and touch scrolling
   only move the sheet's own body, and only when it overflows.
 - Scenes activate via `scene.turn_on`. The highlight ring marks the most
