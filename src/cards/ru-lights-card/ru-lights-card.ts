@@ -99,13 +99,23 @@ export class RuLightsCard extends LitElement {
         );
       }
       for (const light of room.lights) {
-        if (!light.entity || !light.entity.startsWith("light.")) {
+        if (
+          !light.entity ||
+          !(light.entity.startsWith("light.") || light.entity.startsWith("switch."))
+        ) {
           throw new Error(
             `${CARD_TYPE}: room "${room.name}" has an invalid light entity ` +
-              `"${light.entity ?? ""}" — expected a light.* entity id`
+              `"${light.entity ?? ""}" — expected a light.* or switch.* entity id`
           );
         }
-        if (light.presets !== undefined) this._validatePresets(light);
+        if (light.presets !== undefined) {
+          if (!light.entity.startsWith("light.")) {
+            throw new Error(
+              `${CARD_TYPE}: "${light.entity}" is a switch — presets need a light.* entity`
+            );
+          }
+          this._validatePresets(light);
+        }
       }
       if (room.preset_groups !== undefined) this._validateGroups(room);
     }
@@ -198,6 +208,11 @@ export class RuLightsCard extends LitElement {
         throw new Error(`${CARD_TYPE}: ${where} needs a non-empty "lights" list`);
       }
       for (const entity of group.lights) {
+        if (!entity.startsWith("light.")) {
+          throw new Error(
+            `${CARD_TYPE}: ${where} lists "${entity}" — preset groups need light.* entities`
+          );
+        }
         if (!roomLights.has(entity)) {
           throw new Error(
             `${CARD_TYPE}: ${where} lists "${entity}", which is not a light of room "${room.name}"`
@@ -776,12 +791,21 @@ export class RuLightsCard extends LitElement {
 
   // --- service calls ----------------------------------------------------------
 
+  /** light.* entities get one light.<service> call with the data; switch.*
+   * entities (plugs driving a lamp) get a plain switch.<service> — they only
+   * switch, so brightness and the like don't apply. */
   private _call(service: string, entities: string[], data?: Record<string, unknown>): void {
-    if (!entities.length) return;
-    void this.hass?.callService("light", service, {
-      entity_id: entities,
-      ...data,
-    });
+    const lights = entities.filter((entity) => !entity.startsWith("switch."));
+    const switches = entities.filter((entity) => entity.startsWith("switch."));
+    if (lights.length) {
+      void this.hass?.callService("light", service, {
+        entity_id: lights,
+        ...data,
+      });
+    }
+    if (switches.length) {
+      void this.hass?.callService("switch", service, { entity_id: switches });
+    }
   }
 
   private _toggleLight(light: LightView): void {

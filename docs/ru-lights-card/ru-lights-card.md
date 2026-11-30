@@ -52,6 +52,12 @@ scenes: # optional — panel hidden when omitted
 Each light in `lights` takes `entity`, an optional `name`, and optional
 `presets`. A room can also take `preset_groups` (see "Preset groups" below).
 
+`entity` can also be a `switch.*` entity, for a smart plug that drives a lamp.
+It behaves like a light that can't be dimmed: a toggle and no dimmer bar,
+switched with `switch.turn_on` / `switch.turn_off`, and it counts in the
+room's and the card's on-counts. Presets and preset groups need `light.*`
+entities.
+
 ### Color presets
 
 A light with `presets` gets two grids of presets right in the room's

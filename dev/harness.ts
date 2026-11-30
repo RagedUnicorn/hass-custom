@@ -164,7 +164,11 @@ const mock = new MockHass(
       oscillating: true,
     },
   ],
-  [{ entity: "switch.bedroom_dyson_purifier_night_mode", name: "Night mode" }],
+  [
+    { entity: "switch.bedroom_dyson_purifier_night_mode", name: "Night mode" },
+    // A smart plug driving a lamp — the lights card shows it as an on/off light.
+    { entity: "switch.workshop_plug", name: "Plug" },
+  ],
   [
     { entity: "sensor.bedroom_dyson_purifier_pm2_5", name: "PM 2.5", value: 8 },
     { entity: "sensor.bedroom_dyson_purifier_pm10", name: "PM 10", value: 12 },
@@ -326,6 +330,7 @@ const LIGHTS_CONFIG = {
         { entity: "light.workshop_spot_1", name: "Spot 1" },
         { entity: "light.workshop_spot_2", name: "Spot 2" },
         { entity: "light.workshop_spot_3", name: "Spot 3" },
+        { entity: "switch.workshop_plug", name: "Plug" },
       ],
       preset_groups: [
         {

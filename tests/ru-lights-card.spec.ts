@@ -9,7 +9,8 @@
  * effects, Flow active; color_temp capable with a gradient_scene select and
  * presets configured, so its room shows preset grids instead of effects), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off),
  * Workshop (ceiling + 3 spots, all off, color_temp capable, grouped into the
- * "Centris" preset group with all white recipes + honolulu/tokyo/galaxy);
+ * "Centris" preset group with all white recipes + honolulu/tokyo/galaxy, plus
+ * switch.workshop_plug, an off smart plug shown as an on/off light);
  * scenes Relax / Focus / Movie / Everything.
  */
 
@@ -38,8 +39,8 @@ test.beforeEach(async ({ page }) => {
 
 test("renders title, summary and all rooms", async ({ page }) => {
   await expect(page.locator(`${CARD} .title`)).toHaveText("Lights");
-  // 4 of the 11 available lights are on (2 kitchen bulbs, strip, office).
-  await expect(page.locator(`${CARD} .summary`)).toHaveText("4 of 11 lights on");
+  // 4 of the 12 available lights are on (2 kitchen bulbs, strip, office).
+  await expect(page.locator(`${CARD} .summary`)).toHaveText("4 of 12 lights on");
   await expect(page.locator(`${CARD} .room`)).toHaveCount(6);
   await expect(room(page, "Kitchen").locator(".room-status")).toHaveText(
     "2 of 3 on · 80%"
@@ -94,6 +95,12 @@ test("global chips target every available light", async ({ page }) => {
     "light.workshop_spot_2",
     "light.workshop_spot_3",
   ]);
+  // The plug is a switch, so it gets its own switch.turn_off.
+  expect(await calls(page)).toContainEqual({
+    domain: "switch",
+    service: "turn_off",
+    data: { entity_id: ["switch.workshop_plug"] },
+  });
   await expect(page.locator(`${CARD} .summary`)).toHaveText("All off");
 });
 
@@ -581,7 +588,7 @@ test.describe("compact layout", () => {
     await expect(chip(page, "Kitchen")).toContainText("Kitchen 80%");
     await expect(chip(page, "Entry")).not.toHaveClass(/\bon\b/);
     await expect(page.locator(`${COMPACT} .summary`)).toContainText(
-      "4 of 11 lights on"
+      "4 of 12 lights on"
     );
   });
 
@@ -623,7 +630,7 @@ test.describe("preset groups", () => {
     page,
   }) => {
     await openWorkshop(page);
-    await expect(page.locator(`${SHEET} .bulb`)).toHaveCount(4);
+    await expect(page.locator(`${SHEET} .bulb`)).toHaveCount(5);
     await expect(page.locator(`${SHEET} .panel-title`)).toHaveText([
       "Centris · White",
       "Centris · Scenes",
@@ -652,9 +659,10 @@ test.describe("preset groups", () => {
       "data-preset",
       "relax"
     );
-    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText(
-      Array(4).fill("Relax · 56%")
-    );
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText([
+      ...Array(4).fill("Relax · 56%"),
+      "Off",
+    ]);
   });
 
   test("a scene paints the members with its palette, wrapping round", async ({
@@ -716,5 +724,25 @@ test.describe("preset groups", () => {
       .locator(`${SHEET} .preset[data-preset="tokyo"] .preset-swatch`)
       .evaluate((el) => getComputedStyle(el).backgroundImage);
     expect(bg).toContain("conic-gradient");
+  });
+
+  test("a switch entity is an on/off light: toggle, no bar, switch service", async ({
+    page,
+  }) => {
+    await openWorkshop(page);
+    const plug = page.locator(`${SHEET} .bulb`, {
+      has: page.locator(".bulb-name", { hasText: "Plug" }),
+    });
+    await expect(plug.locator(".bar")).toHaveCount(0);
+    await expect(plug.locator(".bulb-status")).toHaveText("Off");
+    await plug.locator(".toggle").click();
+    await expect.poll(() => calls(page)).toEqual([
+      {
+        domain: "switch",
+        service: "turn_on",
+        data: { entity_id: ["switch.workshop_plug"] },
+      },
+    ]);
+    await expect(plug.locator(".bulb-status")).toHaveText("On");
   });
 });
