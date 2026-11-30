@@ -27,7 +27,6 @@ export const cardStyles = css`
     --ru-lights-button-color: #8a90a0;
     --ru-lights-chevron: #c3c8d4;
     --ru-lights-scrim: rgba(35, 40, 54, 0.4);
-    --ru-lights-preset-pill-bg: #f1f2f6;
     --ru-lights-preset-white-icon: #3b3b3b;
     --ru-lights-preset-scene-icon: #ffffff;
     --ru-lights-panel-radius: 20px;
@@ -64,7 +63,6 @@ export const cardStyles = css`
     --ru-lights-button-color: #8b8f9b;
     --ru-lights-chevron: #4a4e59;
     --ru-lights-scrim: rgba(0, 0, 0, 0.55);
-    --ru-lights-preset-pill-bg: rgba(255, 255, 255, 0.07);
   }
 
   * {
@@ -419,6 +417,7 @@ export const cardStyles = css`
      the header and actions stay reachable. */
   .sheet-body {
     overflow-y: auto;
+    overscroll-behavior: contain;
     flex: 1;
     min-height: 0;
     display: flex;
@@ -556,65 +555,8 @@ export const cardStyles = css`
 
   /* --- per-light presets --------------------------------------------------- */
 
-  /* Replaces the status line of a light configured with presets. */
-  .preset-pill {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    height: 22px;
-    padding: 0 6px 0 5px;
-    border-radius: 11px;
-    background: var(--ru-lights-preset-pill-bg);
-    color: var(--ru-lights-text);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .preset-pill-dot {
-    width: 12px;
-    height: 12px;
-    border-radius: 6px;
-    flex: none;
-  }
-
-  .preset-pill-dot.off {
-    background: var(--ru-lights-chip-dot-off);
-  }
-
-  .preset-pill-chevron {
-    color: var(--ru-lights-text-muted);
-    font-size: 13px;
-    margin-left: 1px;
-  }
-
-  .close.back {
-    font-size: 22px;
-    line-height: 1;
-    padding-bottom: 2px;
-  }
-
-  .preset-now {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 14px;
-  }
-
-  .preset-preview {
-    height: 34px;
-    border-radius: 12px;
-    background: linear-gradient(
-      90deg,
-      var(--ru-lights-fill-start),
-      var(--ru-lights-fill-end)
-    );
-  }
-
-  .preset-preview.off {
-    background: var(--ru-lights-track);
-  }
-
+  /* A light with presets shows its White / Scenes grids in the room view,
+     in place of the effect chips. */
   .preset-grid {
     display: grid;
     gap: 8px;

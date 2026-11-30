@@ -54,10 +54,11 @@ Each light in `lights` takes `entity`, an optional `name`, and optional
 
 ### Color presets
 
-A light with `presets` gets a pill under its name in the drilldown, naming
-the active preset. Tapping the pill turns the drilldown into that light's
-preset view, with a preview bar, a brightness slider, and two grids of
-presets, each with an icon. A back arrow returns to the room.
+A light with `presets` gets two grids of presets right in the room's
+drilldown, below the dimmer bars and in place of the effects panel: White
+and Scenes, each preset with an icon. Its status line names the active
+preset ("Read · 100%"). In a room with more than one light, the panel
+titles carry the light's name ("Strip · White").
 
 ```yaml
 - entity: light.hue_lightstrip_workshop_1
@@ -129,6 +130,10 @@ rooms: # same rooms as the full card
   plus a preview bar tinted from the first lit light's color. A chip sets the
   effect on every light in the room that offers it; it is highlighted while
   every lit light offering it runs it.
+  A room with a light that configures `presets` shows the preset grids
+  instead.
+- The drilldown keeps the page behind it still: wheel and touch scrolling
+  only move the sheet's own body, and only when it overflows.
 - Scenes activate via `scene.turn_on`. The highlight ring marks the most
   recently activated configured scene (from HA's scene activation timestamps),
   so it can outlive manual light changes — HA has no true "active scene" state.

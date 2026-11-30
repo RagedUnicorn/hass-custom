@@ -7,7 +7,7 @@
  * effects on all three, Sparkle on bulb 3), Bedroom (1 off +
  * 1 UNAVAILABLE), Living room (strip on at 65% with Static/Flow/Pulse
  * effects, Flow active; color_temp capable with a gradient_scene select and
- * presets configured), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off);
+ * presets configured, so its room shows preset grids instead of effects), Office (1 on at 100%), Entry (1 NON-DIMMABLE, off);
  * scenes Relax / Focus / Movie / Everything.
  */
 
@@ -216,24 +216,12 @@ test.describe("drilldown", () => {
       ]);
   });
 
-  test("effect chips render for the strip and set the effect", async ({
+  test("a light with presets shows its grids in place of the effect chips", async ({
     page,
   }) => {
     await room(page, "Living room").locator(".room-row").click();
-    const chips = page.locator(`${CARD} .sheet .effect`);
-    await expect(chips).toHaveCount(3);
-    await expect(page.locator(`${CARD} .sheet .effect.active`)).toHaveText("Flow");
-
-    await chips.filter({ hasText: "Pulse" }).click();
-    await expect
-      .poll(() => calls(page))
-      .toContainEqual({
-        domain: "light",
-        service: "turn_on",
-        data: { entity_id: ["light.livingroom_strip"], effect: "Pulse" },
-      });
-    // The mock applies the effect, so the active chip follows.
-    await expect(page.locator(`${CARD} .sheet .effect.active`)).toHaveText("Pulse");
+    await expect(page.locator(`${CARD} .sheet .effects`)).toHaveCount(0);
+    await expect(page.locator(`${CARD} .sheet .presets`)).toHaveCount(2);
   });
 
   test("a room shows one effects panel, merged across its lights", async ({
@@ -298,43 +286,40 @@ test.describe("presets", () => {
   // honolulu/tokyo/galaxy/blossom.
   const SHEET = `${CARD} .sheet`;
 
-  async function openStripPresets(page: Page): Promise<void> {
+  async function openLivingRoom(page: Page): Promise<void> {
     await room(page, "Living room").locator(".room-row").click();
-    await page.locator(`${SHEET} .preset-pill`).click();
   }
 
-  test("only lights with presets get the pill", async ({ page }) => {
-    await room(page, "Kitchen").locator(".room-row").click();
-    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveCount(0);
-    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveCount(3);
-  });
-
-  test("the pill shows the status until a preset matches", async ({ page }) => {
-    await room(page, "Living room").locator(".room-row").click();
-    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveText(/65%/);
-    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveCount(0);
-  });
-
-  test("opens the preset view and goes back to the room", async ({ page }) => {
-    await openStripPresets(page);
-    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Strip");
-    await expect(page.locator(`${SHEET} .bulbs`)).toHaveCount(0);
+  test("the room view lists the strip's white recipes and scenes", async ({
+    page,
+  }) => {
+    await openLivingRoom(page);
+    await expect(page.locator(`${SHEET} .bulbs`)).toHaveCount(1);
+    await expect(page.locator(`${SHEET} .panel-title`)).toHaveText([
+      "White",
+      "Scenes",
+    ]);
     await expect(page.locator(`${SHEET} .preset.white`)).toHaveCount(6);
     // nebula is not a select option and is dropped; blossom has no catalog
     // entry and falls back to a title-cased name.
     await expect(page.locator(`${SHEET} .preset.scene .preset-name`)).toHaveText(
       ["Honolulu", "Tokyo", "Galaxy", "Blossom"]
     );
+  });
 
-    await page.locator(`${SHEET} .close.back`).click();
-    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Living room");
-    await expect(page.locator(`${SHEET} .bulbs`)).toHaveCount(1);
+  test("lights without presets keep the plain status and no grids", async ({
+    page,
+  }) => {
+    await room(page, "Kitchen").locator(".room-row").click();
+    await expect(page.locator(`${SHEET} .presets`)).toHaveCount(0);
+    await expect(page.locator(`${SHEET} .bulb-status`).first()).toHaveText("80%");
   });
 
   test("a white recipe sets color temperature and brightness", async ({
     page,
   }) => {
-    await openStripPresets(page);
+    await openLivingRoom(page);
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText("65%");
     await page.locator(`${SHEET} .preset[data-preset="read"]`).click();
     await expect
       .poll(() => calls(page))
@@ -351,15 +336,14 @@ test.describe("presets", () => {
       "data-preset",
       "read"
     );
-    await expect(page.locator(`${SHEET} .room-status`)).toHaveText(
-      "Living room · Read · 100%"
-    );
+    // The bulb row names the active preset.
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText("Read · 100%");
   });
 
   test("recipes sharing a color temperature are told apart by brightness", async ({
     page,
   }) => {
-    await openStripPresets(page);
+    await openLivingRoom(page);
     await page.locator(`${SHEET} .preset[data-preset="rest"]`).click();
     await expect(page.locator(`${SHEET} .preset.active`)).toHaveAttribute(
       "data-preset",
@@ -375,7 +359,7 @@ test.describe("presets", () => {
   test("a gradient scene goes through the select and wins over white", async ({
     page,
   }) => {
-    await openStripPresets(page);
+    await openLivingRoom(page);
     await page.locator(`${SHEET} .preset[data-preset="read"]`).click();
     await page.locator(`${SHEET} .preset[data-preset="tokyo"]`).click();
     await expect
@@ -392,18 +376,14 @@ test.describe("presets", () => {
       "data-preset",
       "tokyo"
     );
-
-    // Back in the room view the pill names the active scene.
-    await page.locator(`${SHEET} .close.back`).click();
-    await expect(page.locator(`${SHEET} .preset-pill`)).toHaveText(/Tokyo/);
+    await expect(page.locator(`${SHEET} .bulb-status`)).toHaveText("Tokyo · 100%");
   });
 
   test("a gradient scene on an off strip switches it on first", async ({
     page,
   }) => {
-    await room(page, "Living room").locator(".room-row").click();
+    await openLivingRoom(page);
     await page.locator(`${SHEET} .toggle`).click();
-    await page.locator(`${SHEET} .preset-pill`).click();
     await page.locator(`${SHEET} .preset[data-preset="galaxy"]`).click();
     await expect
       .poll(async () => (await calls(page)).slice(-2))
@@ -424,11 +404,19 @@ test.describe("presets", () => {
       ]);
   });
 
-  test("closing the sheet resets to the room view", async ({ page }) => {
-    await openStripPresets(page);
-    await page.locator(`${SHEET} .close:not(.back)`).click();
-    await room(page, "Living room").locator(".room-row").click();
-    await expect(page.locator(`${SHEET} .sheet-name`)).toHaveText("Living room");
+  test("scrolling over the open drilldown does not scroll the page", async ({
+    page,
+  }) => {
+    // Give the page something to scroll, then wheel over the scrim.
+    await page.evaluate(() => {
+      document.body.style.minHeight = "4000px";
+    });
+    await openLivingRoom(page);
+    const before = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(5, 5);
+    await page.mouse.wheel(0, 600);
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
   });
 });
 
@@ -543,20 +531,12 @@ test.describe("wide layout", () => {
     await expect(page.locator(`${WIDE} .sheet`)).toBeHidden();
   });
 
-  test("the preset view opens in the pane and resets on room change", async ({
-    page,
-  }) => {
+  test("the pane shows a preset light's grids inline", async ({ page }) => {
     await wideRoom(page, "Living room").locator(".room-row").click();
-    await page.locator(`${WIDE} .pane .preset-pill`).click();
     const pane = page.locator(`${WIDE} .pane`);
-    await expect(pane.locator(".sheet-name")).toHaveText("Strip");
     await expect(pane.locator(".preset")).toHaveCount(10);
-    // Back only — the pane has no close.
-    await expect(pane.locator(".close")).toHaveCount(1);
+    await expect(pane.locator(".effects")).toHaveCount(0);
     await expect(page.locator(`${WIDE} .sheet`)).toBeHidden();
-
-    await wideRoom(page, "Kitchen").locator(".room-row").click();
-    await expect(pane.locator(".sheet-name")).toHaveText("Kitchen");
   });
 
   test("the pane's controls act on the selected room", async ({ page }) => {

@@ -2,8 +2,8 @@
  * ru-lights-card — lights view card: summary header, global on/off chips,
  * per-room tiles with a drag-to-dim brightness slider, a scenes panel, and a
  * drilldown overlay (bottom sheet on phones, centered dialog on wide screens)
- * with per-bulb dimmer bars, toggles, light-strip effect chips, and a
- * per-light preset view (Hue white recipes + gradient scenes).
+ * with per-bulb dimmer bars, toggles, and light-strip effect chips — or, for
+ * lights configured with presets, Hue white recipe and gradient scene grids.
  *
  * YAML-only configuration; see README for the full schema.
  */
@@ -46,7 +46,6 @@ export class RuLightsCard extends LitElement {
     _config: { state: true },
     _detailRoom: { state: true },
     _paneRoom: { state: true },
-    _presetLight: { state: true },
     _drag: { state: true },
   };
 
@@ -63,7 +62,6 @@ export class RuLightsCard extends LitElement {
 
   /** Entity of the light whose preset view replaces the drilldown content, or
    * null for the room view. */
-  private _presetLight: string | null = null;
 
   /** Live values (drag key → 0..100) of dims in progress. */
   private _drag: Record<string, number> = {};
@@ -115,7 +113,6 @@ export class RuLightsCard extends LitElement {
     this._config = config;
     this._detailRoom = null;
     this._paneRoom = 0;
-    this._presetLight = null;
     this._drag = {};
   }
 
@@ -299,7 +296,6 @@ export class RuLightsCard extends LitElement {
   private _selectRoom(index: number): void {
     this._detailRoom = index;
     this._paneRoom = index;
-    this._presetLight = null;
   }
 
   private _renderRoom(room: RoomView, index: number): TemplateResult {
@@ -365,145 +361,82 @@ export class RuLightsCard extends LitElement {
   }
 
   private _renderDetail(room: RoomView): TemplateResult {
-    const presetLight = this._presetLightIn(room);
     return html`
-      <div class="scrim" @click=${this._closeDetail}>
+      <div
+        class="scrim"
+        @click=${this._closeDetail}
+        @wheel=${this._trapScroll}
+        @touchmove=${this._trapScroll}
+      >
         <div class="sheet" @click=${(e: Event) => e.stopPropagation()}>
-          ${presetLight
-            ? html`
-                ${this._renderPresetHeader(room, presetLight, true)}
-                <div class="sheet-body">
-                  ${this._renderPresetBody(presetLight)}
-                </div>
-              `
-            : html`
-                ${this._renderDetailHeader(room, true)}
-                <div class="sheet-body">${this._renderDetailBody(room)}</div>
-                ${this._renderDetailActions(room)}
-              `}
+          ${this._renderDetailHeader(room, true)}
+          <div class="sheet-body">${this._renderDetailBody(room)}</div>
+          ${this._renderDetailActions(room)}
         </div>
       </div>
     `;
   }
+
+  /** The scrim covers the page, but wheel and touch scrolling still chain
+   * through it to the dashboard behind. Swallow every scroll gesture unless
+   * it lands in a sheet body that actually has something to scroll — and
+   * there overscroll-behavior keeps the end of the list from chaining. */
+  private _trapScroll = (event: Event): void => {
+    const body = event
+      .composedPath()
+      .find(
+        (el): el is HTMLElement =>
+          el instanceof HTMLElement && el.classList.contains("sheet-body")
+      );
+    if (body && body.scrollHeight > body.clientHeight) return;
+    if (event.cancelable) event.preventDefault();
+  };
 
   /** The wide layout's inline drilldown: the sheet's content, no close. */
   private _renderPane(room: RoomView): TemplateResult {
-    const presetLight = this._presetLightIn(room);
     return html`
       <div class="pane">
-        ${presetLight
-          ? html`
-              ${this._renderPresetHeader(room, presetLight, false)}
-              ${this._renderPresetBody(presetLight)}
-            `
-          : html`
-              ${this._renderDetailHeader(room, false)}
-              ${this._renderDetailBody(room)} ${this._renderDetailActions(room)}
-            `}
+        ${this._renderDetailHeader(room, false)}
+        ${this._renderDetailBody(room)} ${this._renderDetailActions(room)}
       </div>
     `;
   }
 
-  /** The room's light whose preset view is open, if it has presets. */
-  private _presetLightIn(room: RoomView): LightView | undefined {
-    if (this._presetLight === null) return undefined;
-    return room.lights.find(
-      (light) =>
-        light.entity === this._presetLight && hasPresets(light.config)
-    );
-  }
-
-  private _renderPresetHeader(
-    room: RoomView,
-    light: LightView,
-    closable: boolean
-  ): TemplateResult {
-    const presets = buildLightPresets(this.hass!, light.config, light);
-    const parts = [room.config.name];
-    if (!light.available) parts.push("Unavailable");
-    else if (!light.on) parts.push("Off");
-    else {
-      if (presets.active) parts.push(presets.active.name);
-      if (light.brightnessPct !== null) parts.push(`${light.brightnessPct}%`);
-    }
-    return html`
-      <div class="sheet-header">
-        <button
-          class="close back"
-          aria-label="Back"
-          @click=${() => (this._presetLight = null)}
-        >
-          ‹
-        </button>
-        <div class="sheet-title">
-          <div class="sheet-name">${light.name}</div>
-          <div class="room-status ${light.on ? "on" : ""}">
-            ${parts.join(" · ")}
-          </div>
-        </div>
-        ${closable
-          ? html`<button class="close" @click=${this._closeDetail}>✕</button>`
-          : nothing}
-      </div>
-    `;
-  }
-
-  private _renderPresetBody(light: LightView): TemplateResult {
-    const presets = buildLightPresets(this.hass!, light.config, light);
-    const key = `preset:${light.entity}`;
-    const fill =
-      this._drag[key] ?? (light.on ? (light.brightnessPct ?? 100) : 0);
-    const preview = presets.active?.swatch.replace("135deg", "90deg");
-    return html`
-      <div class="panel preset-now">
-        <div
-          class="preset-preview ${light.on ? "" : "off"}"
-          style=${styleMap(light.on && preview ? { background: preview } : {})}
-        ></div>
-        ${light.supportsBrightness
+  /** A light with presets gets its White and Scenes grids right in the room
+   * view, in place of the effect chips. A room with several such lights
+   * names the light in each panel title. */
+  private _renderPresets(room: RoomView, lights: LightView[]): TemplateResult {
+    const named = room.lights.length > 1;
+    return html`${lights.map((light) => {
+      const presets = buildLightPresets(this.hass!, light.config, light);
+      const title = (kind: string) => (named ? `${light.name} · ${kind}` : kind);
+      return html`
+        ${presets.whites.length
           ? html`
-              <div
-                class="slider"
-                @pointerdown=${(e: PointerEvent) =>
-                  light.available && this._dragStart(e, key, true)}
-                @pointermove=${(e: PointerEvent) =>
-                  this._dragMove(e, key, true)}
-                @pointerup=${() => {
-                  const pct = this._dragEnd(key);
-                  if (pct !== undefined) this._setLight(light, pct);
-                }}
-                @pointercancel=${() => this._dragCancel(key)}
-              >
-                <div class="slider-fill" style="width: ${fill}%"></div>
+              <div class="panel presets" data-light=${light.entity}>
+                <div class="panel-title">${title("White")}</div>
+                <div class="preset-grid white">
+                  ${presets.whites.map((tile) =>
+                    this._renderPresetTile(light, tile, presets.sceneEntity)
+                  )}
+                </div>
               </div>
             `
           : nothing}
-      </div>
-      ${presets.whites.length
-        ? html`
-            <div class="panel">
-              <div class="panel-title">White</div>
-              <div class="preset-grid white">
-                ${presets.whites.map((tile) =>
-                  this._renderPresetTile(light, tile, presets.sceneEntity)
-                )}
+        ${presets.scenes.length
+          ? html`
+              <div class="panel presets" data-light=${light.entity}>
+                <div class="panel-title">${title("Scenes")}</div>
+                <div class="preset-grid scenes">
+                  ${presets.scenes.map((tile) =>
+                    this._renderPresetTile(light, tile, presets.sceneEntity)
+                  )}
+                </div>
               </div>
-            </div>
-          `
-        : nothing}
-      ${presets.scenes.length
-        ? html`
-            <div class="panel">
-              <div class="panel-title">Scenes</div>
-              <div class="preset-grid scenes">
-                ${presets.scenes.map((tile) =>
-                  this._renderPresetTile(light, tile, presets.sceneEntity)
-                )}
-              </div>
-            </div>
-          `
-        : nothing}
-    `;
+            `
+          : nothing}
+      `;
+    })}`;
   }
 
   private _renderPresetTile(
@@ -550,11 +483,16 @@ export class RuLightsCard extends LitElement {
   }
 
   private _renderDetailBody(room: RoomView): TemplateResult {
+    const presetLights = room.lights.filter((light) =>
+      hasPresets(light.config)
+    );
     return html`
       <div class="panel bulbs">
         ${room.lights.map((light) => this._renderBulb(light))}
       </div>
-      ${this._renderEffects(room)}
+      ${presetLights.length
+        ? this._renderPresets(room, presetLights)
+        : this._renderEffects(room)}
     `;
   }
 
@@ -614,11 +552,9 @@ export class RuLightsCard extends LitElement {
             `
           : nothing}
         <div class="bulb-name">${light.name}</div>
-        ${hasPresets(light.config)
-          ? this._renderPresetPill(light, status, dragging)
-          : html`<div class="bulb-status ${light.on ? "on" : ""}">
-              ${status}
-            </div>`}
+        <div class="bulb-status ${light.on ? "on" : ""}">
+          ${this._presetStatus(light, status, dragging)}
+        </div>
         <button
           class="toggle ${light.on ? "on" : ""}"
           ?disabled=${!light.available}
@@ -630,31 +566,16 @@ export class RuLightsCard extends LitElement {
     `;
   }
 
-  /** A preset-capable light swaps its status line for a pill naming the
-   * active preset (or the status when none matches); it opens the preset
-   * view. While dimming, the pill shows the live percentage. */
-  private _renderPresetPill(
+  /** A light with presets prefixes its status with the active preset's
+   * name ("Read · 100%"); while dimming only the live percentage shows. */
+  private _presetStatus(
     light: LightView,
     status: string,
     dragging: boolean
-  ): TemplateResult {
-    const active = light.on
-      ? buildLightPresets(this.hass!, light.config, light).active
-      : null;
-    return html`
-      <button
-        class="preset-pill"
-        ?disabled=${!light.available}
-        @click=${() => (this._presetLight = light.entity)}
-      >
-        <span
-          class="preset-pill-dot ${active ? "" : "off"}"
-          style=${styleMap(active ? { background: active.swatch } : {})}
-        ></span>
-        ${active && !dragging ? active.name : status}
-        <span class="preset-pill-chevron">›</span>
-      </button>
-    `;
+  ): string {
+    if (dragging || !light.on || !hasPresets(light.config)) return status;
+    const active = buildLightPresets(this.hass!, light.config, light).active;
+    return active ? `${active.name} · ${status}` : status;
   }
 
   /** One effects panel for the whole room — a room of identical Hue bulbs
@@ -690,7 +611,6 @@ export class RuLightsCard extends LitElement {
 
   private _closeDetail = (): void => {
     this._detailRoom = null;
-    this._presetLight = null;
     this._drag = {};
   };
 
